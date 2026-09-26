@@ -10,3 +10,5 @@ migrations/
 auto_replacements.py
 cheatinvaders.json
 replacements.json
+
+*.egg-info

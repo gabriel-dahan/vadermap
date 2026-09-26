@@ -2,9 +2,10 @@ from flask import redirect, url_for, request
 
 from flask_login import current_user
 
-from flask_admin import Admin, AdminIndexView, expose
+from flask_admin import Admin, AdminIndexView
 from flask_admin.contrib.sqla import ModelView
 from flask_admin.contrib.fileadmin import FileAdmin
+from flask_admin.theme import Bootstrap4Theme
 
 from . import __app__
 
@@ -27,8 +28,8 @@ class SecuredFileView(FileAdmin):
         return current_user.is_authenticated and current_user.privileges == 2
 
 admin = Admin(
-    __app__, 
-    name = 'VaderAdmin', 
-    template_mode = 'bootstrap4',
-    index_view = SecuredAdminIndex()
+    __app__,
+    name='VaderAdmin',
+    theme=Bootstrap4Theme(swatch='lux'),
+    index_view=SecuredAdminIndex()
 )

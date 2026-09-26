@@ -380,8 +380,6 @@ from .models import Invader, User, Action, action_as_text
 
 # --- ADMIN PAGE --- #
 
-__app__.config['FLASK_ADMIN_SWATCH'] = 'lux'
-    
 from .admin import admin, SecuredModelView, SecuredFileView
 
 path = os.path.join(os.path.dirname(__file__), 'static')
