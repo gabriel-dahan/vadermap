@@ -2,17 +2,19 @@ import argparse
 import sys
 
 parser = argparse.ArgumentParser(description='Deletes a user.')
-parser.add_argument("--user")
+parser.add_argument("--user", required=True)
 
 args = parser.parse_args()
 
 username = args.user
 
+from sqlalchemy import select
+
 from src import __app__, db
 from src.models import User
 
 with __app__.app_context():
-    user = User.query.filter_by(name = username).first()
+    user = db.session.scalar(select(User).filter_by(name = username))
     if not user:
         print(f'User \'{username}\' does not exist.')
         sys.exit(0)

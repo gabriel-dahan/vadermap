@@ -1,36 +1,42 @@
-from flask import Flask, Blueprint, render_template, request, jsonify, redirect, url_for
-from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import desc
-from flask_login import LoginManager, current_user, login_user, login_required, logout_user
-from flask_migrate import Migrate
-# from flask_socketio import SocketIO, emit
-
+import math
 import os
-from functools import wraps
-from passlib.hash import sha256_crypt
-from dotenv import dotenv_values
 from datetime import datetime
+from functools import wraps
+from urllib.parse import urlsplit
 
-CONF = dotenv_values('.env')
+from flask import Blueprint, Flask, abort, jsonify, redirect, render_template, request, url_for
+from flask_login import LoginManager, current_user, login_required, login_user, logout_user
+from flask_migrate import Migrate
+from flask_sqlalchemy import SQLAlchemy
+from passlib.hash import sha256_crypt
+from sqlalchemy import func, select
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-ver = CONF['VERSION']
+from .config import load_config
 
 __app__ = Flask(
     __name__,
-    static_url_path='', 
+    static_url_path='',
     static_folder='static',
     template_folder='templates'
 )
-__app__.config['SECRET_KEY'] = CONF['SECRET']
+__app__.config.update(load_config())
 
 __app__.url_map.strict_slashes = False
 
+if __app__.config['TRUST_PROXY']:
+    # Behind Caddy: trust X-Forwarded-For / -Proto / -Host from the single local proxy.
+    __app__.wsgi_app = ProxyFix(__app__.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
 
 # DATABASE
-__app__.config['SQLALCHEMY_DATABASE_URI'] = CONF['DB_URI']
-__app__.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(__app__)
-migrate = Migrate(__app__, db)
+migrate = Migrate(
+    __app__, db,
+    directory=os.path.join(os.path.dirname(os.path.dirname(__file__)), 'migrations'),
+    render_as_batch=True,  # Needed for ALTER TABLE support on SQLite (local dev).
+    compare_type=True,
+)
 
 # LOGIN MANAGER
 login_manager = LoginManager(__app__)
@@ -38,7 +44,10 @@ login_manager.login_view = 'login'
 
 @login_manager.user_loader
 def load_user(user_id):
-    return User.query.filter_by(id = user_id).first()
+    try:
+        return db.session.get(User, int(user_id))
+    except (TypeError, ValueError):
+        return None
 
 from .data_loader import MapData
 vmap = MapData()
@@ -52,10 +61,19 @@ from .jinja2_external import sort_with_none
 def inject_globals():
     return dict(
         now = datetime.now,
-        version = ver
+        version = __app__.config['VERSION']
     )
 
+def safe_next_url(fallback_endpoint: str = 'map') -> str:
+    """Return the `?next=` target if it is a local path, otherwise the fallback (prevents open redirects)."""
+    target = request.args.get('next', '')
+    parts = urlsplit(target)
+    if target and not parts.scheme and not parts.netloc and target.startswith('/') and not target.startswith('//'):
+        return target
+    return url_for(fallback_endpoint)
+
 @__app__.route('/reset-patchnote-message') # DEBUGGING PURPOSES
+@login_required
 def reset_patchnote_message():
     current_user.patchnote_seen = False
     db.session.commit()
@@ -63,12 +81,12 @@ def reset_patchnote_message():
 
 @__app__.route('/')
 def home():
-    return render_template('index.html', users = User.query.all())
+    return render_template('index.html', users = db.session.scalars(select(User).order_by(User.id)).all())
 
 @__app__.route('/map')
 @login_required
 def map():
-    return render_template('map.html', invaders = Invader.query.all())
+    return render_template('map.html', invaders = db.session.scalars(select(Invader)).all())
 
 @__app__.route('/profile')
 @login_required
@@ -77,19 +95,31 @@ def my_profile():
 
 @__app__.route('/user/<username>')
 def user_profile(username: str):
-    user: User = User.query.filter_by(name = username).first()
+    user: User | None = db.session.scalar(select(User).filter_by(name = username))
+    if user is None:
+        abort(404)
 
-    cities = scraper.get_cities()
-    user_invaders_by_city = []
-    for city in cities:
-        invaders_by_city = Invader.query.filter_by(city = city)
-        invaders_by_city_and_user = invaders_by_city.filter(Invader.users.any(id = user.id))
+    totals_by_city = dict(db.session.execute(
+        select(Invader.city, func.count(Invader.id)).group_by(Invader.city)
+    ).all())
+    user_totals_by_city = dict(db.session.execute(
+        select(Invader.city, func.count(Invader.id))
+        .where(Invader.users.any(User.id == user.id))
+        .group_by(Invader.city)
+    ).all())
 
-        user_invaders_by_city.append(
-            (city, invaders_by_city_and_user.count(), invaders_by_city.count())
-        )
+    user_invaders_by_city = [
+        (city, user_totals_by_city.get(city, 0), totals_by_city.get(city, 0))
+        for city in scraper.get_cities()
+    ]
 
-    return render_template('profile.html', user = user, invaders = Invader.query.all(), sort_with_none = sort_with_none, user_invaders_by_city = user_invaders_by_city)
+    return render_template(
+        'profile.html',
+        user = user,
+        invaders = db.session.scalars(select(Invader)).all(),
+        sort_with_none = sort_with_none,
+        user_invaders_by_city = user_invaders_by_city
+    )
 
 from .forms import LoginForm, RegistrationForm, EditProfileForm
 
@@ -98,15 +128,13 @@ from .forms import LoginForm, RegistrationForm, EditProfileForm
 def profile_settings():
     form = EditProfileForm()
     if form.validate_on_submit():
-        if sha256_crypt.verify(form.password.data, current_user.passwd):
-            if form.new_password.data:
-                hashed_password = sha256_crypt.hash(form.new_password.data)
-                current_user.passwd = hashed_password
-            if form.username.data:
-                current_user.name = form.username.data
-            db.session.commit()
-            next_page = request.args.get('next')
-            return redirect(next_page or url_for('map'))
+        # The current password was checked by EditProfileForm.validate().
+        if form.new_password.data:
+            current_user.passwd = sha256_crypt.hash(form.new_password.data)
+        if form.username.data:
+            current_user.name = form.username.data
+        db.session.commit()
+        return redirect(safe_next_url())
     elif request.method == 'GET':
         form.username.data = current_user.name
     return render_template('settings.html', form = form)
@@ -117,11 +145,9 @@ def login():
         return redirect(url_for('map'))
     form = LoginForm()
     if form.validate_on_submit():
-        user = User.query.filter_by(name = form.username.data).first()
-        if user and sha256_crypt.verify(form.password.data, user.passwd):
-            login_user(user)
-            next_page = request.args.get('next')
-            return redirect(next_page or url_for('map'))
+        # Username and password were checked by LoginForm.validate().
+        login_user(form.user)
+        return redirect(safe_next_url())
     return render_template('login.html', form = form)
 
 @__app__.route('/signup', methods = ['GET', 'POST'])
@@ -131,10 +157,9 @@ def signup():
     form = RegistrationForm()
     if form.validate_on_submit():
         # Adding the user to the database
-        hashed_password = sha256_crypt.hash(form.password.data)
         user = User(
             name = form.username.data,
-            passwd = hashed_password
+            passwd = sha256_crypt.hash(form.password.data)
         )
         db.session.add(user)
         db.session.commit()
@@ -157,19 +182,22 @@ def stats():
 api = Blueprint('api', __name__)
 
 @api.route('/get-paginated-actions')
+@login_required
 def get_paginated_actions():
     list_page = request.args.get('page', 1, type = int)
-    per_page = request.args.get('per_page', 7, type = int)
-    max_pages = Action.query.count() // per_page + 1
+    per_page = min(max(request.args.get('per_page', 7, type = int), 1), 100)
+
+    total = db.session.scalar(select(func.count(Action.id)))
+    max_pages = max(math.ceil(total / per_page), 1)
 
     if list_page == -1:
         list_page = max_pages
-
-    if per_page > 100:
-        per_page = 100
+    list_page = max(list_page, 1)
     start = (list_page - 1) * per_page
-    
-    actions: list[Action] = Action.query.order_by(desc(Action.date)).offset(start).limit(per_page).all()
+
+    actions = db.session.scalars(
+        select(Action).order_by(Action.date.desc()).offset(start).limit(per_page)
+    ).all()
 
     return jsonify({
         'actions': [action.as_json() for action in actions],
@@ -178,15 +206,17 @@ def get_paginated_actions():
         'max_pages': max_pages
     })
 
-@api.route('/update-patchnote-seen') # Automatically called when the message is shown to the user, to change the status of User.patchnote_seen
+@api.route('/update-patchnote-seen', methods = ['GET', 'POST']) # Called when the message is shown to the user, to change the status of User.patchnote_seen
+@login_required
 def update_patchnote_seen():
     current_user.patchnote_seen = True
     db.session.commit()
     return jsonify(success = True)
 
-@api.route('/change-theme')
+@api.route('/change-theme', methods = ['GET', 'POST'])
+@login_required
 def change_theme():
-    current_user.theme = 1 - current_user.theme
+    current_user.theme = 1 - (current_user.theme or 0)
     db.session.commit()
     return jsonify(success = True)
 
@@ -204,13 +234,16 @@ def secured_bp(bp: Blueprint, *args, **kwargs):
 
 secured_api = lambda *args, **kwargs : secured_bp(api, *args, **kwargs)
 
+def _json_body() -> dict:
+    return request.get_json(silent = True) or {}
+
 @secured_api('/map')
 def get_map():
     return jsonify(vmap.all())
 
 @secured_api('/claim-invader', methods = ['POST'])
 def claim_invader():
-    data = request.get_json()
+    data = _json_body()
     lat = data.get('lat')
     lng = data.get('lng')
 
@@ -218,7 +251,7 @@ def claim_invader():
         return jsonify({
             'error': 'Missing one argument.'
         })
-    
+
     vmap.claim_invader(lat, lng)
     return jsonify({
         'message': 'Invader claimed successfully.'
@@ -226,7 +259,7 @@ def claim_invader():
 
 @secured_api('/invader-change-state', methods = ['POST'])
 def invader_change_state():
-    data = request.get_json()
+    data = _json_body()
     lat = data.get('lat')
     lng = data.get('lng')
     state = data.get('state')
@@ -242,7 +275,7 @@ def invader_change_state():
 
 @secured_api('/add-invader', methods = ['POST'])
 def add_invader():
-    data = request.get_json()
+    data = _json_body()
     lat = data.get('lat')
     lng = data.get('lng')
     city = data.get('city')
@@ -252,7 +285,7 @@ def add_invader():
         return jsonify({
             'error': 'Missing one argument.'
         })
-    
+
     vmap.add_invader(lat, lng, city, inv_id)
 
     return jsonify({
@@ -261,7 +294,7 @@ def add_invader():
 
 @secured_api('/move-invader', methods = ['POST'])
 def move_invader():
-    data = request.get_json()
+    data = _json_body()
     lat = data.get('lat')
     lng = data.get('lng')
     new_lat = data.get('new_lat')
@@ -271,15 +304,16 @@ def move_invader():
         return jsonify({
             'error': 'Missing one argument.'
         })
-    
-    vmap.move_invader(lat, lng, new_lat, new_lng)
+
+    if vmap.move_invader(lat, lng, new_lat, new_lng) is None:
+        return jsonify({'error': 'Invader was not found.'})
     return jsonify({
         'message': f'Invader moved successfuly to pos [{new_lat}, {new_lng}].'
     })
 
 @secured_api('/update-invader', methods = ['POST'])
 def update_invader():
-    data = request.get_json()
+    data = _json_body()
     lat = data.get('lat')
     lng = data.get('lng')
     city = data.get('city')
@@ -289,27 +323,29 @@ def update_invader():
         return jsonify({
             'error': 'Missing one argument.'
         })
-    
-    vmap.update_invader(lat, lng, city, inv_id)
+
+    if vmap.update_invader(lat, lng, city, inv_id) is None:
+        return jsonify({'error': 'Invader was not found.'})
     return jsonify({
         'message': 'Invader updated successfuly.'
     })
 
 @secured_api('/update-invader-comment', methods = ['POST'])
 def update_invader_comment():
-    data = request.get_json()
+    data = _json_body()
     lat = data.get('lat')
     lng = data.get('lng')
     comment = data.get('comment')
-    
-    vmap.update_invader_comment(lat, lng, comment)
+
+    if vmap.update_invader_comment(lat, lng, comment) is None:
+        return jsonify({'error': 'Invader was not found.'})
     return jsonify({
         'message': 'Invader\'s comment successfuly updated.'
     })
 
 @secured_api('/delete-invader', methods = ['POST'])
 def delete_invader():
-    data = request.get_json()
+    data = _json_body()
     lat = data.get('lat')
     lng = data.get('lng')
 
@@ -317,7 +353,7 @@ def delete_invader():
         return jsonify({
             'error': 'Missing one argument.'
         })
-    
+
     deleted = vmap.delete_invader(lat, lng)
     if not deleted:
         return jsonify({
@@ -343,8 +379,8 @@ def get_user():
         return jsonify({
             'error': 'Missing user argument.'
         })
-    
-    user = User.query.filter_by(name = name).first()
+
+    user = db.session.scalar(select(User).filter_by(name = name))
     if not user:
         return jsonify({
             'error': f'User {name} does not exist.'
@@ -366,7 +402,10 @@ def get_invader_image():
             'error': 'Missing parameters (city and inv_id are required).'
         })
 
-    inv_id = int(inv_id)
+    try:
+        inv_id = int(inv_id)
+    except ValueError:
+        return jsonify({'error': 'inv_id must be an integer.'})
 
     return jsonify({ 'img' : scraper.get_image_link(city, inv_id) })
 
@@ -385,5 +424,5 @@ from .admin import admin, SecuredModelView, SecuredFileView
 path = os.path.join(os.path.dirname(__file__), 'static')
 admin.add_view(SecuredFileView(path, '/static/', name = 'Static Files'))
 
-admin.add_view(SecuredModelView(Invader, db.session))
-admin.add_view(SecuredModelView(User, db.session))
+admin.add_view(SecuredModelView(Invader, db))
+admin.add_view(SecuredModelView(User, db))

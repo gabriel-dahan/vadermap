@@ -6,11 +6,11 @@ from typing import Literal
 from datetime import datetime
 
 users_invaders = db.Table('users_invaders',
-    db.Column('invader_id', db.Integer, db.ForeignKey('invaders.id')),
-    db.Column('user_id', db.Integer, db.ForeignKey('users.id'))
+    db.Column('invader_id', db.Integer, db.ForeignKey('invaders.id', ondelete = 'CASCADE'), primary_key = True),
+    db.Column('user_id', db.Integer, db.ForeignKey('users.id', ondelete = 'CASCADE'), primary_key = True)
 )
 
-def match_state(state: Literal[0, 1, 2]) -> str:
+def match_state(state: Literal[0, 1, 2, 3]) -> str:
     match state:
         case 1:
             return 'Nonexistent'
@@ -117,7 +117,9 @@ class Action(db.Model):
     __tablename__ = 'actions'
 
     id: int = db.Column(db.Integer, primary_key = True)
-    type: int = db.Column(db.Integer, nullable = False)
+    # DB column is named `type`; the Python attribute is `kind` because a class attribute named `type`
+    # shadows the builtin when SQLAlchemy evaluates Flask-SQLAlchemy's `ClassVar[type[Query]]` annotation.
+    kind: int = db.Column('type', db.Integer, nullable = False)
         # 1 -> Invader added
         # 2 -> City/id changed
         # 3 -> Status changed
@@ -139,7 +141,7 @@ class Action(db.Model):
     def as_json(self):
         return {
             'id': self.id,
-            'type': self.type,
+            'type': self.kind,
             'new_data': self.new_data,
             'old_data': self.old_data,
             'date': self.date,
@@ -149,7 +151,7 @@ class Action(db.Model):
         }
 
     def __repr__(self) -> str:
-        return f'Action(by: {self.user_name}, for: {self.invader.get_full_id()}, type: {self.type})'
+        return f'Action(by: {self.user_name}, for: {self.invader.get_full_id()}, type: {self.kind})'
     
 # EVENTS 
     

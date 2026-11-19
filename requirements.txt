@@ -1,6 +1,0 @@
-# Dependencies are declared in pyproject.toml.
-# Install the project (editable) with:
-#   python -m pip install -e .
-#
-# Or sync from this file for tooling that still expects requirements.txt:
--e .

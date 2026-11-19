@@ -5,11 +5,14 @@ from wtforms import (
 from wtforms.validators import (
     DataRequired, Length, EqualTo, ValidationError, Regexp
 )
+import hmac
+
+from flask import current_app
 from flask_login import current_user
-
 from passlib.hash import sha256_crypt
+from sqlalchemy import select
 
-from . import CONF
+from . import db
 from .models import User
 
 USERNAME_MIN_LENGTH = 3
@@ -76,11 +79,11 @@ class RegistrationForm(FlaskForm):
     submit = SubmitField('S\'enregistrer', render_kw = render_kw_submit)
 
     def validate_username(self, username):
-        if user := User.query.filter_by(name = username.data).first():
+        if db.session.scalar(select(User).filter_by(name = username.data)):
             raise ValidationError(FormErrors.USERNAME_ALREADY_EXISTS)
         
     def validate_master_pwd(self, master_pwd):
-        if master_pwd.data != CONF['MASTER_KEY']:
+        if not hmac.compare_digest(master_pwd.data.encode(), current_app.config['MASTER_KEY'].encode()):
             raise ValidationError('Mot de passe maître invalide... \n S\'il ne vous a pas été explicitement donné, vous n\'êtes probablement pas le/la bienvenu(e) ici :(')
         
 class LoginForm(FlaskForm):
@@ -99,13 +102,15 @@ class LoginForm(FlaskForm):
     )
 
     submit = SubmitField('Se connecter', render_kw = render_kw_submit)
-        
+
+    user: User | None = None
+
     def validate(self, extra_validators = None):
-        initial_validation = super(LoginForm, self).validate(extra_validators)
+        initial_validation = super().validate(extra_validators)
         if not initial_validation:
             return False
-        
-        user: User = User.query.filter_by(name = self.username.data).first()
+
+        user: User | None = db.session.scalar(select(User).filter_by(name = self.username.data))
         if not user:
             self.username.errors.append(FormErrors.USERNAME_DOESNT_EXISTS)
             return False
@@ -113,8 +118,9 @@ class LoginForm(FlaskForm):
         if not sha256_crypt.verify(self.password.data, user.passwd):
             self.password.errors.append(FormErrors.INVALID_PASSWORD)
             return False
+        self.user = user
         return True
-        
+
 class EditProfileForm(FlaskForm):
     username = StringField(
         'Nouveau nom d\'utilisateur', 
@@ -157,12 +163,16 @@ class EditProfileForm(FlaskForm):
     submit = SubmitField('Modifier le profil', render_kw = render_kw_submit)
 
     def validate(self, extra_validators = None):
-        initial_validation = super(EditProfileForm, self).validate(extra_validators)
+        initial_validation = super().validate(extra_validators)
         if not initial_validation:
             return False
-        
-        user: User = User.query.filter_by(id = current_user.get_id()).first()
-        if not sha256_crypt.verify(self.password.data, user.passwd):
+
+        new_name = self.username.data
+        if new_name and new_name != current_user.name and db.session.scalar(select(User).filter_by(name = new_name)):
+            self.username.errors.append(FormErrors.USERNAME_ALREADY_EXISTS)
+            return False
+
+        if not sha256_crypt.verify(self.password.data, current_user.passwd):
             self.password.errors.append(FormErrors.INVALID_PASSWORD)
             return False
         return True

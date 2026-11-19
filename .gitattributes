@@ -1,0 +1,6 @@
+# Scripts executed on the Linux VPS must keep LF line endings.
+*.sh    text eol=lf
+*.py    text eol=lf
+*.cjs   text eol=lf
+*.caddy text eol=lf
+Makefile text eol=lf

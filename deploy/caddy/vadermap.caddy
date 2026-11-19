@@ -1,0 +1,20 @@
+# VaderMap vhost: rendered by deploy/deploy.sh into /etc/caddy/sites/vadermap.caddy.
+# Edit this file in the repo, not the copy in /etc/caddy (it is overwritten on deploy).
+# @DOMAIN@ and @PORT@ are replaced with DOMAIN and PORT from the server's .env.
+# @TLS@ becomes `tls <TLS_CERT> <TLS_KEY>` when both are set in .env (own certificate),
+# otherwise a comment (Caddy then gets a certificate automatically).
+
+@DOMAIN@ {
+	@TLS@
+
+	encode zstd gzip
+
+	reverse_proxy 127.0.0.1:@PORT@
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

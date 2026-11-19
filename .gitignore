@@ -1,14 +1,23 @@
+# Secrets / local settings
 .env
+deploy/.deploy.env
+
+# Python
 .venv/
-node_modules/
-instance/
-package-lock.json
 __pycache__/
-migrations/
+*.egg-info/
+.pytest_cache/
+
+# Local data
+instance/
+backups/
+logs/
+
+# Node leftovers
+node_modules/
+package-lock.json
 
 # Auto replacements with cheating data
 auto_replacements.py
 cheatinvaders.json
 replacements.json
-
-*.egg-info

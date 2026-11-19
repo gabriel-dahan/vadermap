@@ -1,26 +1,32 @@
 from flask_login import current_user
+from sqlalchemy import select
 
 from . import db
 from .models import Invader, Action
 
-from typing import List, Union, Literal
+from typing import Union, Literal
 from datetime import datetime
 import math
 
+
+def _find_invader(lat: float, lng: float) -> Invader | None:
+    return db.session.scalar(select(Invader).where(Invader.lat == lat, Invader.lng == lng))
+
+
+def _text(value) -> str | None:
+    """Action.old_data / new_data are TEXT columns: store everything as strings (PostgreSQL is strict about types)."""
+    return None if value is None else str(value)
+
+
 class MapData:
 
-    def __init__(self) -> None:
-        pass
-    
-    def all(self) -> List[dict]:
+    def all(self) -> dict:
         return {
-            'invaders': [invader.as_json() for invader in Invader.query]
+            'invaders': [invader.as_json() for invader in db.session.scalars(select(Invader))]
         }
-    
-    def claim_invader(self, lat: float, lng: float) -> dict:
-        if current_user.is_authenticated and (invader := Invader.query.filter(
-            (Invader.lat == lat) & (Invader.lng == lng)
-        ).first()):
+
+    def claim_invader(self, lat: float, lng: float) -> bool | None:
+        if current_user.is_authenticated and (invader := _find_invader(lat, lng)):
             if current_user in invader.users:
                 invader.users.remove(current_user)
                 claimed = False
@@ -30,22 +36,22 @@ class MapData:
             db.session.commit()
             return claimed
         return None
-    
-    def invader_change_state(self, lat: float, lng: float, state: Literal[0, 1, 2]) -> dict:
-        if current_user.is_authenticated and (invader := Invader.query.filter(
-            (Invader.lat == lat) & (Invader.lng == lng)
-        ).first()):
+
+    def invader_change_state(self, lat: float, lng: float, state: Literal[0, 1, 2, 3]) -> None:
+        try:
+            state = int(state)
+        except (TypeError, ValueError):
+            return None
+        if current_user.is_authenticated and (invader := _find_invader(lat, lng)):
             action = Action(
-                type = 3,
+                kind = 3,
                 user_name = current_user.name, # ensures to keep the username in case the user is deleted (which implies user_id being None).
                 user_id = current_user.id,
                 invader_id = invader.id,
-                old_data = invader.state,
-                new_data = state
+                old_data = _text(invader.state),
+                new_data = _text(state)
             )
             db.session.add(action)
-            db.session.commit()
-
             invader.state = state
             db.session.commit()
         return None
@@ -58,66 +64,69 @@ class MapData:
             inv_id = inv_id
         )
         db.session.add(new_invader)
-        db.session.commit()
+        db.session.flush() # assigns new_invader.id
 
         action = Action(
-            type = 1,
+            kind = 1,
             user_name = current_user.name, # ensures to keep the username in case the user is deleted (which implies user_id being None).
             user_id = current_user.id,
             invader_id = new_invader.id,
-            new_data = f'{city}_{inv_id}' if city and inv_id != None else f'NN (#{new_invader.id})'
+            new_data = f'{city}_{inv_id}' if city and inv_id is not None else f'NN (#{new_invader.id})'
         )
         db.session.add(action)
-        
+
         current_user.invaders.append(new_invader)
         db.session.commit()
 
         return new_invader.as_json()
 
-    def move_invader(self, lat: float, lng: float, new_lat: float, new_lng: float) -> dict:
-        invader: Invader = Invader.query.filter_by(lat = lat, lng = lng).first()
+    def move_invader(self, lat: float, lng: float, new_lat: float, new_lng: float) -> dict | None:
+        invader = _find_invader(lat, lng)
+        if invader is None:
+            return None
         action = Action(
-            type = 5,
+            kind = 5,
             user_name = current_user.name, # ensures to keep the username in case the user is deleted (which implies user_id being None).
             user_id = current_user.id,
             invader_id = invader.id,
             old_data = f"{invader.lat};{invader.lng}", # formated for map web url.
-            new_data = f"{lat};{lng}" 
+            new_data = f"{new_lat};{new_lng}"
         )
         db.session.add(action)
-        db.session.commit()
 
         invader.lat = new_lat
         invader.lng = new_lng
 
         db.session.commit()
-        return invader.as_json()    
+        return invader.as_json()
 
-    def update_invader(self, lat: float, lng: float, city: str, inv_id: int) -> dict:
-        invader = Invader.query.filter_by(lat = lat, lng = lng).first()
+    def update_invader(self, lat: float, lng: float, city: str, inv_id: int) -> dict | None:
+        invader = _find_invader(lat, lng)
+        if invader is None:
+            return None
 
         action = Action(
-            type = 2,
+            kind = 2,
             user_name = current_user.name, # ensures to keep the username in case the user is deleted (which implies user_id being None).
             user_id = current_user.id,
             invader_id = invader.id,
-            old_data = f"{invader.city}_{invader.inv_id}" if invader.inv_id != None and invader.city else "NN",
-            new_data = f"{city}_{inv_id}" if inv_id != None and city else f'NN (#{invader.id})',
+            old_data = f"{invader.city}_{invader.inv_id}" if invader.inv_id is not None and invader.city else "NN",
+            new_data = f"{city}_{inv_id}" if inv_id is not None and city else f'NN (#{invader.id})',
         )
-
         db.session.add(action)
-        db.session.commit()
 
         invader.city = city
         invader.inv_id = inv_id
 
         db.session.commit()
         return invader.as_json()
-    
-    def update_invader_comment(self, lat: float, lng: float, comment: str | None) -> dict:
-        invader = Invader.query.filter_by(lat = lat, lng = lng).first()
+
+    def update_invader_comment(self, lat: float, lng: float, comment: str | None) -> dict | None:
+        invader = _find_invader(lat, lng)
+        if invader is None:
+            return None
         action = Action(
-            type = 4,
+            kind = 4,
             user_name = current_user.name, # ensures to keep the username in case the user is deleted (which implies user_id being None).
             user_id = current_user.id,
             invader_id = invader.id,
@@ -125,7 +134,6 @@ class MapData:
             new_data = comment
         )
         db.session.add(action)
-        db.session.commit()
 
         invader.comment = comment
 
@@ -133,13 +141,11 @@ class MapData:
         return invader.as_json()
 
     def delete_invader(self, lat: float, lng: float) -> Union[dict, None]:
-        if invader := Invader.query.filter(
-            (Invader.lat == lat) & (Invader.lng == lng)
-        ).first():
-
+        if invader := _find_invader(lat, lng):
+            data = invader.as_json()
             db.session.delete(invader)
             db.session.commit()
-            return invader.as_json()
+            return data
         return None
 
 def get_formated_deltatime(iso_datetime: str) -> str:

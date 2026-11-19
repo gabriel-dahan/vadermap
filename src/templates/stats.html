@@ -5,7 +5,7 @@
 {% block head %}
 
     <!-- PLOT.LY -->
-    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js" charset="utf-8"></script>
+    <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.3/plotly.min.js" integrity="sha384-MqL7Cy3itNqCI1Wlc926K0XhyRKJ/NMqTaytIIEB+QIdInOploxqRIHRKLlhPykM" crossorigin="anonymous" charset="utf-8"></script>
 {% endblock %}
 
 {% block content %}
@@ -197,7 +197,7 @@
         };
 
         const getActions = async (page, perPage) => {
-            return await fetch('api/get-paginated-actions?' + new URLSearchParams({
+            return await fetch('/api/get-paginated-actions?' + new URLSearchParams({
                 page: page,
                 per_page: perPage
             }), { method: 'GET' });
