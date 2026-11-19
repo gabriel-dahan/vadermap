@@ -33,6 +33,8 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "pytest-playwright>=0.10.0",
+    "pytest-xdist>=3.8.0",
 ]
 
 [tool.setuptools.packages.find]
@@ -46,6 +48,11 @@ src = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# e2e tests need a browser (`make e2e`); excluded from the default run (and from the deploy).
+addopts = '-m "not e2e"'
+markers = [
+    "e2e: browser end-to-end tests (Playwright); run with `make e2e`",
+]
 filterwarnings = [
     "error::DeprecationWarning:src.*",
 ]

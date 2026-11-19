@@ -1,92 +1,72 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@100&display=swap');
-
-* {
-    margin: 0;
-    padding: 0;
-    user-select: none;
-}
-
-body {
-    width: 100vw;
-    height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.form {
+/* Auth card (login, signup, settings). Needs theme.css + pages.css. */
+.au-card {
+    background: var(--vm-surface);
+    border: 1px solid var(--vm-border);
+    border-radius: var(--vm-radius-lg);
+    box-shadow: var(--vm-shadow-sm);
+    padding: 24px 20px;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 20px;
+    gap: 14px;
 }
-
-.form p, .form label, .form legend, .form small, .form h3 {
-    font-family: 'JetBrains Mono', monospace;
+.au-logo {
+    align-self: center;
+    width: 56px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--vm-radius-md);
+    background: var(--vm-surface-2);
+    color: var(--vm-text) !important;
 }
+.au-logo .vm-invader-glyph { width: 34px; height: 34px; }
+.au-title { font-size: 22px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.au-sub { text-align: center; color: var(--vm-text-muted); font-size: 14px; }
 
-.form > form {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    align-items: center;
+.au-form { display: flex; flex-direction: column; gap: 14px; margin-top: 4px; }
+.au-field { display: flex; flex-direction: column; gap: 6px; }
+
+.au-card .form-floating > .form-control {
+    height: 58px;
+    min-height: 58px;
+    font-size: 16px;   /* >= 16px: no iOS zoom on focus */
+    border: 1px solid var(--vm-border);
+    border-radius: var(--vm-radius-sm);
+    background-color: color-mix(in srgb, var(--vm-surface-2) 60%, transparent);
+    color: var(--vm-text);
 }
-
-.form > form > legend {
-    margin: 0 10px;
-    text-align: center;
+.au-card .form-floating > label { color: var(--vm-text-muted); font-size: 15px; }
+.au-card .form-floating > .form-control:focus {
+    border-color: var(--vm-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--vm-accent) 25%, transparent);
 }
+.au-card .form-floating > .form-control:focus ~ label,
+.au-card .form-floating > .form-control:not(:placeholder-shown) ~ label { color: var(--vm-text-muted); }
+.au-card .form-control.is-invalid { border-color: var(--vm-state-destroyed); background-image: none; padding-right: 12px; }
+.au-card .form-control.is-invalid:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--vm-state-destroyed) 25%, transparent); }
+.au-card .form-floating > .form-control::placeholder { color: transparent; }
 
-.form > form > .form-fields {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
+.au-errors { display: flex; flex-direction: column; gap: 2px; }
+.au-error { color: var(--vm-state-destroyed-ink); font-size: 13px; line-height: 1.4; font-weight: 500; white-space: pre-line; }
 
-.form > form > .form-fields > .form-field {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    width: 400px;
-}
-
-.form > form > .form-fields > .form-field > input {
-    border-radius: 5px;
-    padding: 3px 0 3px 7px;
-    flex: 1;
-    font-family: 'JetBrains Mono', monospace;
-    font-weight: 800;
-}
-
-.form > form > .form-fields > .submit {
-    display: flex;
-    justify-content: center;
-}
-
-.form > form > .form-fields > .submit > input {
+.au-submit.btn {
     width: 100%;
-    padding: 5px 10px;
-    border-radius: 10px;
-    font-family: 'JetBrains Mono', monospace;
-    font-weight: 900;
-    transition: 0.2s;
+    min-height: 50px;
+    margin-top: 4px;
+    border: 0;
+    border-radius: var(--vm-radius-sm);
+    background: var(--vm-primary);
+    color: var(--vm-primary-contrast);
+    font: 600 16px/1 var(--vm-font-body);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .08) inset, 0 6px 18px rgba(124, 89, 250, .35);
+    transition: background-color var(--vm-dur), box-shadow var(--vm-dur);
 }
+.au-submit.btn:hover { background: var(--vm-primary-hover); color: #fff; box-shadow: var(--vm-glow); }
+.au-submit.btn:focus-visible { outline: 2px solid var(--vm-accent); outline-offset: 2px; box-shadow: none; }
 
+.au-sep { margin: 4px 0; border-color: var(--vm-border); opacity: 1; }
+.au-alt { text-align: center; color: var(--vm-text-muted); font-size: 14px; }
+.au-alt a { font-weight: 600; text-decoration: none; }
+.au-alt a:hover { text-decoration: underline; }
 
-.form > form > .form-fields > .form-field > .invalid > span {
-    color: #e06060;
-    font-family: 'JetBrains Mono', monospace;
-    font-weight: 800;
-    font-size: 14px;
-}
-
-.form > form > .form-fields > .submit > input:hover {
-    background-color: #00000041;
-    color: #fff;
-}
-
-@media screen and (max-width: 485px) {
-    .form > form > .form-fields > .form-field {
-        width: 300px;
-    }
-}
+@media (min-width: 480px) { .au-card { padding: 32px 28px; } .au-title { font-size: 24px; } }

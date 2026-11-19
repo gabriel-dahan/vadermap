@@ -3,103 +3,69 @@
 {% block title %}VaderProfile{% endblock %}
 
 {% block head %}
-    <!-- <link rel="stylesheet" href="{{ url_for('static', filename='profile.css') }}"> -->
+    {{ super() }}
+    <link rel="stylesheet" href="{{ url_for('static', filename='profile.css') }}">
 {% endblock %}
 
 {% block content %}
     {% if user %}
-        <div class="header d-flex align-items-center justify-content-center gap-2">
-            <a href="{{ url_for('home') }}">
-                <img src="{{ url_for('static', filename='img/invader-logo-white.png') }}" alt="Invader Logo" style="width: 35px; height: auto;">
-            </a>
-            <h2 class="mb-0">{{ user.name }}</h1>
-        </div>
-        {% if user.id == current_user.id %}
-            <div class="d-flex gap-3 justify-content-center">
-                <button class="btn btn-warning btn-sm" href="{{ url_for('profile_settings') }}">Modifier le profil</button>
-                <button class="btn btn-danger btn-sm" href="{{ url_for('logout') }}">Se déconnecter</button>
+        {% set is_own = current_user.is_authenticated and user.id == current_user.id %}
+        {% set n_marked = user.invaders|length %}
+        {% set n_total = invaders|length %}
+        <section class="pf-head" aria-labelledby="pf-name">
+            <div class="pf-id">
+                <span class="pf-avatar vm-display" aria-hidden="true">{{ user.name[:1]|upper }}</span>
+                <div class="pf-id-text">
+                    <h1 class="pf-name vm-display" id="pf-name">{{ user.name }}</h1>
+                    <p class="pf-count vm-display" id="pf-count" data-own="{{ 1 if is_own else 0 }}">{{ n_marked }}/{{ n_total }} invaders</p>
+                </div>
             </div>
-        {% endif %}
+            <div class="pf-bar" role="progressbar" aria-label="Invaders marqués" aria-valuemin="0" aria-valuemax="{{ n_total }}" aria-valuenow="{{ n_marked }}">
+                <span class="pf-bar-fill" id="pf-bar-fill" style="width: {{ (n_marked * 100 / n_total)|round(1) if n_total else 0 }}%"></span>
+            </div>
+            <p class="pf-note">Les invaders marqués "NN" sont "Non Nommés" (leur identifiant n'a pas été spécifié).</p>
+            {% if is_own %}
+                <div class="pf-actions">
+                    <a class="vm-btn vm-focusable" href="{{ url_for('profile_settings') }}">Modifier le profil</a>
+                    <a class="vm-btn vm-focusable pf-logout" href="{{ url_for('logout') }}">Se déconnecter</a>
+                </div>
+            {% endif %}
+        </section>
 
-        <p>{{ user.invaders|length }}/{{ invaders|length }} invaders</p>
-        <small>Les invaders marqués "NN" sont "Non Nommés" (leur identifiant n'a pas été spécifié).</small>
-
-        <div class="input-group">
-            <span class="input-group-text text-wrap">Rechercher un invader : </span>
-            <input type="text" class="form-control" id="invader-search">
+        <div class="pf-search">
+            <label class="vm-sr-only" for="invader-search">Rechercher un invader : </label>
+            <svg class="pf-search-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/></svg>
+            <input type="search" class="vm-input pf-search-input" id="invader-search" placeholder="Rechercher un invader…" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="search">
         </div>
 
-        <div class="card card-body overflow-scroll" style="max-height: 400px; min-height: 200px; min-width: 100%;">
-            <div class="invaders row">
+        <section class="pf-grid-wrap" aria-label="Invaders">
+            <div class="invaders pf-grid">
                 {% for invader in sort_with_none(
-                    iterable = invaders, 
+                    iterable = invaders,
                     attrs = ['city', 'inv_id'],
                     none_attr = 'inv_id'
                 ) %}
-                    <div class="invader col p-1">
-                        {% if invader in user.invaders %}
-                            {% set cell_style = 'btn btn-primary' %}
-                            {% set marked = true %}
-                        {% else %}
-                        {% set marked = false %}
-                            {% set cell_style = 'btn btn-light' %}
-                        {% endif %}
-
+                    {% set marked = invader in user.invaders %}
+                    {% set tone = ['ok', 'missing', 'destroyed', 'damaged'][invader.state] if invader.state in (0, 1, 2, 3) else 'ok' %}
+                    {% set suffix = {1: '-inexistent', 2: '-broken', 3: '-damaged'}.get(invader.state, '') %}
+                    {% set state_label = {0: 'Bon état', 1: 'Introuvable', 2: 'Détruit', 3: 'Abîmé'}.get(invader.state, 'Bon état') %}
+                    {% set full = (invader.city ~ '_' ~ invader.inv_id) if invader.inv_id else 'NN' %}
+                    <div class="invader pf-cell">
                         <div class="dropdown">
-                            <button data-bs-toggle="dropdown" id="dropdown-{{ invader.city }}{{ invader.inv_id }}" class="{{ cell_style }} ratio ratio-1x1 border rounded dropdown-toggle show position-relative" style="width: 64px; height: 64px;" aria-expanded="false">
-                                <small class="d-flex align-items-center justify-content-center" style="font-size: 13px;">
-                                    {% if invader.inv_id %}
-                                        {{ invader.city }}_{{ invader.inv_id }}
-                                    {% else %}
-                                        NN
-                                    {% endif %}
-                                </small>
-                                {% if marked %}
-                                    {% if invader.state == 1 %}
-                                        <span class="position-absolute p-1" style="font-size: 12px; line-height: 1;">
-                                            <img src="/img/invader-logo-white-inexistent.png" alt="Broken" width="20" height="20">
-                                        </span>
-                                    {% elif invader.state == 2 %}
-                                        <span class="position-absolute p-1" style="font-size: 12px; line-height: 1;">
-                                            <img src="/img/invader-logo-white-broken.png" alt="Broken" width="20" height="20">
-                                        </span>
-                                    {% elif invader.state == 3 %}
-                                        <span class="position-absolute p-1" style="font-size: 12px; line-height: 1;">
-                                            <img src="/img/invader-logo-white-damaged.png" alt="Broken" width="20" height="20">
-                                        </span>
-                                    {% else %}
-                                        <span class="position-absolute p-1" style="font-size: 12px; line-height: 1;">
-                                            <img src="/img/invader-logo-white.png" alt="Broken" width="20" height="20">
-                                        </span> 
-                                    {% endif %}
-                                {% else %}
-                                    {% if invader.state == 1 %}
-                                        <span class="position-absolute p-1" style="font-size: 12px; line-height: 1;">
-                                            <img src="/img/invader-logo-inexistent.png" alt="Broken" width="20" height="20">
-                                        </span>
-                                    {% elif invader.state == 2 %}
-                                        <span class="position-absolute p-1" style="font-size: 12px; line-height: 1;">
-                                            <img src="/img/invader-logo-broken.png" alt="Broken" width="20" height="20">
-                                        </span>
-                                    {% elif invader.state == 3 %}
-                                        <span class="position-absolute p-1" style="font-size: 12px; line-height: 1;">
-                                            <img src="/img/invader-logo-damaged.png" alt="Broken" width="20" height="20">
-                                        </span>
-                                    {% else %}
-                                        <span class="position-absolute p-1" style="font-size: 12px; line-height: 1;">
-                                            <img src="/img/invader-logo.png" alt="Broken" width="20" height="20">
-                                        </span> 
-                                    {% endif %}
-                                {% endif %}
+                            <button type="button" data-bs-toggle="dropdown" data-bs-offset="0,6" id="dropdown-{{ invader.city }}{{ invader.inv_id }}" class="pf-tile vm-tone-{{ tone }} dropdown-toggle{{ ' is-marked' if marked }}" aria-expanded="false" title="{{ state_label }}">
+                                <img class="pf-tile-icon" data-suffix="{{ suffix }}" src="/img/invader-logo{{ '-white' if marked }}{{ suffix }}.png" alt="{{ state_label }}" width="26" height="26" loading="lazy" decoding="async">
+                                <small class="pf-tile-label vm-mono">{{ full }}</small>
+                                <span class="pf-tile-status vm-sr-only">{{ 'Marqué' if marked else 'Non marqué' }}</span>
                             </button>
-                            <ul class="dropdown-menu dropdown-menu-dark text-small" aria-labelledby="dropdown-{{ invader.city }}{{ invader.inv_id }}">
-                                <li><a class="dropdown-item mark-invader" data-lat="{{ invader.lat }}" data-lng="{{ invader.lng }}" data-inv="{{ invader.city }}{{ invader.inv_id }}">Marquer</a></li>
+                            <ul class="dropdown-menu pf-menu" aria-labelledby="dropdown-{{ invader.city }}{{ invader.inv_id }}">
+                                <li><h6 class="dropdown-header pf-menu-title vm-mono">{{ full }}</h6></li>
+                                <li><a class="dropdown-item mark-invader" role="button" tabindex="0" data-lat="{{ invader.lat }}" data-lng="{{ invader.lng }}" data-inv="{{ invader.city }}{{ invader.inv_id }}">Marquer</a></li>
                                 <li><hr class="dropdown-divider"></li>
                                 <li><h6 class="dropdown-header">Modifier l'état</h6></li>
-                                <li><a class="dropdown-item change-state" data-lat="{{ invader.lat }}" data-lng="{{ invader.lng }}" data-state="0" href="#">Bon état</a></li>
-                                <li><a class="dropdown-item change-state" data-lat="{{ invader.lat }}" data-lng="{{ invader.lng }}" data-state="3" href="#">Abîmé</a></li>
-                                <li><a class="dropdown-item change-state" data-lat="{{ invader.lat }}" data-lng="{{ invader.lng }}" data-state="2" href="#">Détruit</a></li>
-                                <li><a class="dropdown-item change-state" data-lat="{{ invader.lat }}" data-lng="{{ invader.lng }}" data-state="1" href="#">Introuvable</a></li>
+                                <li><a class="dropdown-item change-state" data-lat="{{ invader.lat }}" data-lng="{{ invader.lng }}" data-state="0" href="#"><span class="pf-dot vm-tone-ok"></span>Bon état</a></li>
+                                <li><a class="dropdown-item change-state" data-lat="{{ invader.lat }}" data-lng="{{ invader.lng }}" data-state="3" href="#"><span class="pf-dot vm-tone-damaged"></span>Abîmé</a></li>
+                                <li><a class="dropdown-item change-state" data-lat="{{ invader.lat }}" data-lng="{{ invader.lng }}" data-state="2" href="#"><span class="pf-dot vm-tone-destroyed"></span>Détruit</a></li>
+                                <li><a class="dropdown-item change-state" data-lat="{{ invader.lat }}" data-lng="{{ invader.lng }}" data-state="1" href="#"><span class="pf-dot vm-tone-missing"></span>Introuvable</a></li>
                                 <li><hr class="dropdown-divider"></li>
                                 <li><a class="dropdown-item" href="{{ url_for('map', lat=invader.lat, lng=invader.lng) }}">Voir sur la carte</a></li>
                             </ul>
@@ -107,32 +73,31 @@
                     </div>
                 {% endfor %}
             </div>
-        </div>
-        <hr>
-        <details class="w-100 d-flex flex-column justify-content-center" style="max-width: 500px;">
-            <summary class="pb-4">Invaders par ville</summary>
-            <div class="card card-body">
-                <table class="table table-hover">
-                    <thead>
-                        <tr>
-                            <th scope="col">Ville</th>
-                            <th scope="col">Marqués</th>
-                            <th scope="col">Posés</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for city, nb_user, nb in user_invaders_by_city|sort(attribute = 1, reverse = True) %}
-                            {% if nb > 0 and nb_user > 0 %}
-                                <tr>
-                                    <th scope="row">{{ city }}</th>
-                                    <td>{{ nb_user }}</td>
-                                    <td>{{ nb }}</td>
-                                </tr>
-                            {% endif %}
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+            <p class="pf-empty" id="pf-empty" role="status" hidden>Aucun invader ne correspond à cette recherche.</p>
+        </section>
+
+        <details class="pf-cities">
+            <summary class="pf-cities-summary vm-focusable">Invaders par ville</summary>
+            <table class="pf-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Ville</th>
+                        <th scope="col">Marqués</th>
+                        <th scope="col">Posés</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for city, nb_user, nb in user_invaders_by_city|sort(attribute = 1, reverse = True) %}
+                        {% if nb > 0 and nb_user > 0 %}
+                            <tr>
+                                <th scope="row">{{ city }}<span class="pf-mini-bar" aria-hidden="true"><span style="width: {{ (nb_user * 100 / nb)|round(1) }}%"></span></span></th>
+                                <td data-label="Marqués">{{ nb_user }}</td>
+                                <td data-label="Posés">{{ nb }}</td>
+                            </tr>
+                        {% endif %}
+                    {% endfor %}
+                </tbody>
+            </table>
         </details>
     {% else %}
         <p>Cet utilisateur n'existe pas...</p>
@@ -140,56 +105,68 @@
 {% endblock %}
 
 {% block scripts %}
-    <script src="{{ url_for('static', filename='mapping.js') }}"></script>
-    <script>
-        document.onreadystatechange = () => {
-            const invaderSearchInput = document.getElementById('invader-search');
-            const listEl = document.querySelectorAll('.invader');
+    <script type="module">
+        import { VaderAPI } from "{{ url_for('static', filename='js/api.js') }}";
 
-            invaderSearchInput.addEventListener('keyup', (e) => {
-                listEl.forEach(el => {
-                    let text = invaderSearchInput.value.toUpperCase();
-                    let nameParagraph = el.children[0].children[0];
-                    if(nameParagraph.textContent.includes(text) || text == '') {
-                        el.style.display = 'block';
-                    } else {
-                        el.style.display = 'none';
-                    }
-                })
+        const invaderSearchInput = document.getElementById('invader-search');
+        const listEl = document.querySelectorAll('.invader');
+        const emptyEl = document.getElementById('pf-empty');
+
+        invaderSearchInput.addEventListener('input', () => {
+            const text = invaderSearchInput.value.trim().toUpperCase();
+            let shown = 0;
+            listEl.forEach(el => {
+                const label = el.querySelector('small').textContent;
+                const match = text == '' || label.includes(text);
+                el.hidden = !match;
+                if (match) shown++;
             });
+            emptyEl.hidden = shown > 0;
+        });
 
-            // API to mark and edit invaders directly in profile.
-            const vaderAPI = new VaderAPI();
-            const markInvaderBtns = document.querySelectorAll('.mark-invader');
-            markInvaderBtns.forEach(btn => {
+        // Keeps the score card in sync (own profile only: marking always acts on the current user).
+        const countEl = document.getElementById('pf-count');
+        const refreshScore = () => {
+            if (countEl.dataset.own !== '1') return;
+            const marked = document.querySelectorAll('.pf-tile.is-marked').length;
+            const total = listEl.length;
+            countEl.textContent = `${marked}/${total} invaders`;
+            document.getElementById('pf-bar-fill').style.width = `${total ? (marked * 100 / total) : 0}%`;
+            document.querySelector('.pf-bar').setAttribute('aria-valuenow', marked);
+        };
+
+        // API to mark and edit invaders directly in profile.
+        const vaderAPI = new VaderAPI();
+        const markInvaderBtns = document.querySelectorAll('.mark-invader');
+        markInvaderBtns.forEach(btn => {
+            const lat = btn.getAttribute('data-lat');
+            const lng = btn.getAttribute('data-lng');
+            const tile = btn.closest('.invader').querySelector('.pf-tile');
+            const icon = tile.querySelector('.pf-tile-icon');
+            const status = tile.querySelector('.pf-tile-status');
+            const toggle = () => {
+                vaderAPI.claimInvader(lat, lng);
+                const marked = tile.classList.toggle('is-marked');
+                icon.src = `/img/invader-logo${marked ? '-white' : ''}${icon.dataset.suffix}.png`;
+                status.textContent = marked ? 'Marqué' : 'Non marqué';
+                refreshScore();
+            };
+            btn.onclick = toggle;
+            btn.onkeydown = (e) => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); btn.closest('.dropdown').querySelector('.dropdown-toggle').focus(); }
+            };
+        });
+
+        const changeStateBtns = document.querySelectorAll('.change-state');
+        changeStateBtns.forEach(btn => {
+            btn.onclick = async (e) => {
+                e.preventDefault();
                 const lat = btn.getAttribute('data-lat');
                 const lng = btn.getAttribute('data-lng');
-                const inv = btn.getAttribute('data-inv');
-                const dropdown = document.getElementById(`dropdown-${inv}`);
-                btn.onclick = () => {
-                    vaderAPI.claimInvader(lat, lng);
-                    if (dropdown.classList.contains('btn-light')) {
-                        dropdown.classList.remove('btn-light');
-                        dropdown.classList.add('btn-primary');
-                    } else {
-                        dropdown.classList.remove('btn-primary');
-                        dropdown.classList.add('btn-light');
-                    }
-                }
-            });
-
-            const changeStateBtns = document.querySelectorAll('.change-state');
-            changeStateBtns.forEach(btn => {
-                btn.onclick = async (e) => {
-                    e.preventDefault();
-                    const lat = btn.getAttribute('data-lat');
-                    const lng = btn.getAttribute('data-lng');
-                    const state = btn.getAttribute('data-state');
-                    await vaderAPI.changeState(lat, lng, state);
-                    window.location.reload();
-                }
-            });
-        };
+                const state = btn.getAttribute('data-state');
+                await vaderAPI.changeState(lat, lng, state);
+                window.location.reload();
+            }
+        });
     </script>
 {% endblock %}
-

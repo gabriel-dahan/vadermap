@@ -3,53 +3,48 @@
 {% block title %}VaderStats{% endblock %}
 
 {% block head %}
+    {{ super() }}
+    <link rel="stylesheet" href="{{ url_for('static', filename='stats.css') }}">
 
     <!-- PLOT.LY -->
     <script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.3/plotly.min.js" integrity="sha384-MqL7Cy3itNqCI1Wlc926K0XhyRKJ/NMqTaytIIEB+QIdInOploxqRIHRKLlhPykM" crossorigin="anonymous" charset="utf-8"></script>
 {% endblock %}
 
 {% block content %}
-    <header class="d-flex gap-3 align-items-center">
-        <a href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='img/invader-logo-white.png') }}" alt="Invader Logo" width="25px"></a>
-        <strong>Statistiques</strong>
-    </header>
-    <div class="stats">
-        <div id="graph" style="width: 350px; height: 200px;"></div>
-    </div>
-    <div class="card" style="height: 400px;">
-        <div class="card-header">
-            <strong>Logs</strong>
+    <h1 class="st-title vm-display">Statistiques</h1>
+
+    <section class="st-card" aria-labelledby="st-chart-title">
+        <div class="st-card-head">
+            <h2 class="st-card-title" id="st-chart-title">Invaders ajoutés (cumul)</h2>
+            <span class="st-total vm-display" id="st-total" aria-live="polite"></span>
         </div>
-        <div class="card-body overflow-y-scroll">
-            <ul class="list-group" id="logs-container">
-                
-            </ul>
+        <div class="stats st-chart">
+            <div id="graph" role="img" aria-label="Courbe du nombre cumulé d'invaders ajoutés au fil du temps"></div>
         </div>
-        <div class="card-footer d-flex justify-content-center align-items-center">
-            <nav>
-                <ul class="pagination m-0 gap-3">
-                    <li class="page-item">
-                        <button class="btn btn-sm btn-outline-primary" href="#" aria-label="Previous" id="pagination-previousBtn">
-                            <span aria-hidden="true">&lt;</span>
-                        </button>
-                    </li>
-                    <li class="page-item"> <p>/</p> </li>
-                    <li class="page-item">
-                        <button class="btn btn-sm btn-outline-primary" href="#" aria-label="Next" id="pagination-nextBtn">
-                            <span aria-hidden="true">&gt;</span>
-                        </button>
-                    </li>
-                </ul>
+    </section>
+
+    <section class="st-card" aria-labelledby="st-logs-title">
+        <div class="st-card-head">
+            <h2 class="st-card-title" id="st-logs-title">Logs</h2>
+            <nav class="st-pager" aria-label="Pagination des logs">
+                <button type="button" class="vm-btn vm-btn-icon vm-focusable" aria-label="Page précédente" id="pagination-previousBtn">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+                </button>
+                <span class="st-page vm-mono" id="pagination-status" aria-live="polite">/</span>
+                <button type="button" class="vm-btn vm-btn-icon vm-focusable" aria-label="Page suivante" id="pagination-nextBtn">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
             </nav>
         </div>
-    </div>
+        <ul class="st-logs" id="logs-container" aria-live="polite"></ul>
+    </section>
 {% endblock %}
 
 {% block scripts %}
-    <script src="{{ url_for('static', filename='mapping.js') }}"></script>
-
     <!-- Code for the graph -->
-    <script>
+    <script type="module">
+        import { VaderAPI } from "{{ url_for('static', filename='js/api.js') }}";
+
         const range = (start, end, step = 1) => {
             let result = [];
             for (let i = start; i <= end; i += step) {
@@ -72,42 +67,62 @@
                 })
                 .map(invader => invader.date);
 
-            const data = [
-                {
-                    x: dates,
-                    y: range(1, dates.length),
-                    type: 'scatter'
-                }
-            ];
+            const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-            const layout = {
-                showlegend: false,
-                paper_bgcolor: 'rgba(0,0,0,0)',
-                plot_bgcolor: 'rgba(0,0,0,0)',
-                margin: {
-                    t: 0,
-                    b: 20,
-                    l: 30,
-                    r: 0
-                }
+            const draw = () => {
+                const muted = cssVar('--vm-text-muted');
+                const grid = cssVar('--vm-border');
+                const primary = cssVar('--vm-primary');
+                const primaryInk = cssVar('--vm-primary-ink');
+                const font = { family: cssVar('--vm-font-body'), size: 12, color: muted };
+
+                const data = [
+                    {
+                        x: dates,
+                        y: range(1, dates.length),
+                        type: 'scatter',
+                        mode: 'lines',
+                        line: { color: primaryInk, width: 2.5, shape: 'hv' },
+                        fill: 'tozeroy',
+                        fillcolor: primary + '2e',
+                        hovertemplate: '%{x|%d/%m/%Y} : %{y}<extra></extra>'
+                    }
+                ];
+
+                const layout = {
+                    showlegend: false,
+                    autosize: true,
+                    paper_bgcolor: 'rgba(0,0,0,0)',
+                    plot_bgcolor: 'rgba(0,0,0,0)',
+                    font: font,
+                    margin: { t: 8, b: 28, l: 36, r: 8 },
+                    xaxis: { gridcolor: grid, linecolor: grid, zeroline: false, tickfont: font, fixedrange: true },
+                    yaxis: { gridcolor: grid, linecolor: grid, zeroline: false, tickfont: font, rangemode: 'tozero', fixedrange: true }
+                };
+
+                Plotly.react(statsEl, data, layout, { staticPlot: true, responsive: true, displayModeBar: false });
             };
 
-            Plotly.newPlot(statsEl, data, layout, { staticPlot: true, responsive: true });
+            draw();
+            document.getElementById('st-total').textContent = dates.length;
+            // Redraw with the new colours when the theme is switched.
+            new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ['data-bs-theme'] });
+
         })();
     </script>
 
     <!-- Code for the logs. -->
-    <script>
+    <script type="module">
+        import { escapeHtml, formatStateHtml } from "{{ url_for('static', filename='js/utils.js') }}";
 
         const previousBtn = document.getElementById('pagination-previousBtn');
         const nextBtn = document.getElementById('pagination-nextBtn');
-
-        const vaderUtils = new VaderUtilities();
+        const pageStatus = document.getElementById('pagination-status');
 
         const formatInvader = (lat, lng, name) => {
             return `
-                <a href="/map?lat=${lat}&lng=${lng}" class="text-decoration-none"> 
-                    <small>${name}</small>
+                <a href="/map?lat=${escapeHtml(lat)}&lng=${escapeHtml(lng)}" class="st-link st-inv">
+                    <small>${escapeHtml(name)}</small>
                 </a>
             `
         };
@@ -115,7 +130,7 @@
         const formatAction = action => {
             const type = action.type;
 
-            const user = action.user ? `<a href="/user/${action.user.name}" class="text-decoration-none"><small>${action.user.name}</small></a>` : `<small>${action.user_name} (supprimé)</small>`;
+            const user = action.user ? `<a href="/user/${encodeURIComponent(action.user.name)}" class="st-link"><small>${escapeHtml(action.user.name)}</small></a>` : `<small>${escapeHtml(action.user_name)} (supprimé)</small>`;
 
             const oldData = action.old_data;
             const newData = action.new_data;
@@ -127,14 +142,14 @@
                 return `${invader} ajouté par ${user}.`;
 
             } else if(type == 2) {
-                const oldInvader = `<small>${oldData}</small>`;
+                const oldInvader = `<small>${escapeHtml(oldData)}</small>`;
                 const newInvader = formatInvader(inv.lat, inv.lng, newData);
 
                 return `${oldInvader} renommé en ${newInvader} par ${user}.`;
             } else if(type == 3) {
                 const invader = formatInvader(inv.lat, inv.lng, inv.full_id);
-                const oldStatus = vaderUtils.getFormatedState(Number(oldData));
-                const newStatus = vaderUtils.getFormatedState(Number(newData));
+                const oldStatus = formatStateHtml(Number(oldData));
+                const newStatus = formatStateHtml(Number(newData));
 
                 return `${invader} : ${oldStatus} devient ${newStatus} (d'après ${user}).`;
             } else if(type == 4) {
@@ -154,14 +169,11 @@
 
             actions.forEach(action => {
                 const date = new Date(action.date);
-                let logRecord = `
-                    <li class="list-group-item d-flex gap-3" style="list-style: none;">
-                        <small>
-                            <div class="border border-secondary rounded ps-2 pe-2" style="width: fit-content;">${date.toLocaleDateString()}</div>
-                        </small>
-                        <div class="vr"></div>
-                        <div>${formatAction(action)}</div>
-                    </li>\n
+                const logRecord = `
+                    <li class="st-log" data-type="${escapeHtml(action.type)}">
+                        <time class="st-date vm-mono" datetime="${escapeHtml(action.date)}">${escapeHtml(date.toLocaleDateString('fr-FR'))}</time>
+                        <div class="st-log-text">${formatAction(action)}</div>
+                    </li>
                 `;
 
                 logs += logRecord;
@@ -234,6 +246,7 @@
             }
             
             renderActions(actions);
+            pageStatus.textContent = `${data.page} / ${data.max_pages}`;
 
             return data;
         };

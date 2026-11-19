@@ -114,3 +114,55 @@ def test_normalize_database_url():
     assert normalize_database_url('postgresql+psycopg://u@h/db') == 'postgresql+psycopg://u@h/db'
     assert normalize_database_url('sqlite:///x.sqlite') == 'sqlite:///x.sqlite'
 
+
+
+def test_route_decodes_legs_and_caches(login, monkeypatch):
+    client = login('alice')
+    # Polyline6 shapes (lat,lng): leg 1 is P0 -> P2 (via P1), leg 2 is P2 -> P1; the joint P2 is shared.
+    legs = [
+        {'shape': 'o`~d|AocqnCovAooB_|B_|B', 'summary': {'length': 0.6, 'time': 300}},
+        {'shape': '_ude|A_qxnC~{B~{B', 'summary': {'length': 0.3, 'time': 150}},
+    ]
+    payload = {
+        'trip': {
+            'legs': legs,
+            'summary': {'length': 0.9, 'time': 450},
+            'locations': [{'original_index': 0}, {'original_index': 2}, {'original_index': 1}],
+        }
+    }
+    calls = []
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return payload
+
+    def fake_post(url, **kwargs):
+        calls.append(url)
+        return FakeResponse()
+
+    monkeypatch.setattr('src.routing.requests.post', fake_post)
+    body = {'points': [[48.8566, 2.3522], [48.8580, 2.3540], [48.8600, 2.3560]], 'optimize': True}
+
+    r = client.post('/api/route', json=body)
+    assert r.status_code == 200
+    data = r.get_json()
+    assert data['geometry'] == {'type': 'LineString', 'coordinates': [
+        [2.3522, 48.8566], [2.3540, 48.8580], [2.3560, 48.8600], [2.3540, 48.8580]]}
+    assert (data['distance_km'], data['duration_s']) == (0.9, 450)
+    assert data['order'] == [0, 2, 1]
+    assert data['legs'] == [{'distance_km': 0.6, 'duration_s': 300}, {'distance_km': 0.3, 'duration_s': 150}]
+    assert calls == ['https://valhalla1.openstreetmap.de/optimized_route']
+
+    assert client.post('/api/route', json=body).get_json() == data  # served from cache
+    assert len(calls) == 1
+
+
+def test_route_validation_and_auth(login, client):
+    ok = [[48.85, 2.35], [48.86, 2.36]]
+    assert client.post('/api/route', json={'points': ok}).status_code == 302  # not logged in yet
+    client = login('bob')
+    assert client.post('/api/route', json={'points': ok[:1]}).status_code == 400
+    assert client.post('/api/route', json={'points': ok * 6}).status_code == 400  # 12 points
+    assert client.post('/api/route', json={'points': [[91, 2.35], [48.86, 2.36]]}).status_code == 400

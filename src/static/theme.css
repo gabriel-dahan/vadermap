@@ -1,0 +1,429 @@
+/* VaderMap design tokens — "arcade-modern".
+ * Single source of truth for colours, fonts, radii, shadows and glass panels.
+ * Every page loads this file (root.html). Components use the --vm-* tokens; the tokens are also mapped onto
+ * Bootstrap's --bs-* variables at the bottom so plain Bootstrap components follow the theme.
+ * Theme switch: <html data-bs-theme="dark|light"> (rendered server-side from the user's setting).
+ *
+ * Contents: tokens (shared, dark, light) · glass / type primitives · tones (per invader state) · buttons ·
+ * chips · badges · inputs · menus · tooltips · pixel motifs · utilities · Bootstrap mapping.
+ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Silkscreen:wght@400;700&display=swap');
+
+:root {
+    /* Fonts */
+    --vm-font-display: 'Silkscreen', 'JetBrains Mono', monospace;   /* titles, counters, badges */
+    --vm-font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --vm-font-mono: 'JetBrains Mono', ui-monospace, monospace;      /* invader IDs, coordinates */
+
+    /* Brand */
+    --vm-primary: #7c59fa;
+    --vm-primary-hover: #6a45f0;
+    --vm-primary-contrast: #ffffff;
+    --vm-accent: #22e5ff;              /* neon cyan, used sparingly (focus, active, glows) */
+    --vm-fav: #ff5cc8;                 /* neon pink: favourites */
+
+    /* Invader states (neon) */
+    --vm-state-ok: #2ee66b;            /* 0 bon état */
+    --vm-state-missing: #9aa3b2;       /* 1 introuvable */
+    --vm-state-destroyed: #ff4d5e;     /* 2 détruit */
+    --vm-state-damaged: #ffb020;       /* 3 abîmé */
+
+    /* Shape */
+    --vm-radius-sm: 10px;
+    --vm-radius-md: 16px;
+    --vm-radius-lg: 24px;
+    --vm-radius-pill: 999px;
+    --vm-gap: 12px;
+    --vm-tap: 44px;                    /* minimum touch target */
+    --vm-pixel: 3px;                   /* step of the pixel motifs (stepped corners, borders) */
+
+    /* Motion */
+    --vm-ease: cubic-bezier(.2, .8, .2, 1);
+    --vm-dur: 180ms;
+
+    /* Safe areas (notched phones) */
+    --vm-safe-top: env(safe-area-inset-top, 0px);
+    --vm-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --vm-safe-left: env(safe-area-inset-left, 0px);
+    --vm-safe-right: env(safe-area-inset-right, 0px);
+
+    /* Z-index scale (map overlay < popups < sheets/dialogs < toasts) */
+    --vm-z-overlay: 500;
+    --vm-z-menu: 600;
+    --vm-z-dialog: 1060;
+    --vm-z-toast: 1090;
+}
+
+/* Dark (default) */
+:root,
+[data-bs-theme="dark"] {
+    color-scheme: dark;
+    --vm-bg: #0b0d12;
+    --vm-surface: #151923;
+    --vm-surface-2: #1e2330;
+    --vm-glass: rgba(15, 18, 26, 0.80);
+    --vm-glass-strong: rgba(19, 23, 33, 0.94);   /* popups, menus: readable over any map */
+    --vm-glass-border: rgba(255, 255, 255, 0.10);
+    --vm-border: rgba(255, 255, 255, 0.12);
+    --vm-hover: rgba(255, 255, 255, 0.07);
+    --vm-pressed: rgba(255, 255, 255, 0.12);
+    --vm-text: #eef1f7;
+    --vm-text-muted: #a3acbb;
+    --vm-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    --vm-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.35);
+    --vm-glow: 0 0 0 1px rgba(124, 89, 250, 0.55), 0 0 18px rgba(124, 89, 250, 0.35);
+    --vm-accent-ink: #22e5ff;          /* accent used as text/icon colour */
+    --vm-primary-ink: #a991ff;         /* primary used as text on surfaces (AA) */
+    /* State colours used as text on a surface (AA) */
+    --vm-state-ok-ink: #4dee85;
+    --vm-state-missing-ink: #b4bccb;
+    --vm-state-destroyed-ink: #ff7a87;
+    --vm-state-damaged-ink: #ffc04d;
+    --vm-fav-ink: #ff85d6;
+    --vm-tone-mix: 18%;                /* tinted backgrounds of active chips / badges */
+}
+
+[data-bs-theme="light"] {
+    color-scheme: light;
+    --vm-accent: #0aa8c7;              /* the neon cyan is invisible on white: deeper cyan in light mode */
+    --vm-bg: #f4f5fa;
+    --vm-surface: #ffffff;
+    --vm-surface-2: #eef0f6;
+    --vm-glass: rgba(255, 255, 255, 0.84);
+    --vm-glass-strong: rgba(255, 255, 255, 0.96);
+    --vm-glass-border: rgba(15, 20, 35, 0.10);
+    --vm-border: rgba(15, 20, 35, 0.14);
+    --vm-hover: rgba(15, 20, 35, 0.05);
+    --vm-pressed: rgba(15, 20, 35, 0.09);
+    --vm-text: #141824;
+    --vm-text-muted: #545d6e;
+    --vm-shadow: 0 10px 30px rgba(20, 24, 40, 0.18);
+    --vm-shadow-sm: 0 4px 14px rgba(20, 24, 40, 0.14);
+    --vm-glow: 0 0 0 1px rgba(124, 89, 250, 0.45), 0 0 14px rgba(124, 89, 250, 0.25);
+    --vm-accent-ink: #087a91;
+    --vm-primary-ink: #5b37e6;
+    --vm-state-ok-ink: #0f7a37;
+    --vm-state-missing-ink: #545d6e;
+    --vm-state-destroyed-ink: #c8243a;
+    --vm-state-damaged-ink: #9a5b00;
+    --vm-fav-ink: #b8148a;
+    --vm-tone-mix: 14%;
+}
+
+/* ------------------------------------------------------------------------------------------ primitives */
+
+/* Glass panel primitive (overlay bars, control column, sheets) */
+.vm-glass {
+    background: var(--vm-glass);
+    border: 1px solid var(--vm-glass-border);
+    box-shadow: var(--vm-shadow);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(14px) saturate(140%);
+    color: var(--vm-text);
+}
+
+.vm-display { font-family: var(--vm-font-display) !important; letter-spacing: .02em; }
+.vm-mono { font-family: var(--vm-font-mono) !important; }
+
+/* Visible keyboard focus everywhere in VaderMap components */
+.vm-btn:focus-visible,
+.vm-chip:focus-visible,
+.vm-input:focus-visible,
+.vm-menu-item:focus-visible,
+.vm-focusable:focus-visible {
+    outline: 2px solid var(--vm-accent);
+    outline-offset: 2px;
+}
+
+/* Tones: set --vm-tone (neon, for borders/dots/glows) and --vm-tone-ink (text) on a component.
+   (--_c mirrors --vm-tone for components of dialogs.css that read it.) */
+[class*="vm-tone-"] { --_c: var(--vm-tone); }
+.vm-tone-ok        { --vm-tone: var(--vm-state-ok);        --vm-tone-ink: var(--vm-state-ok-ink); }
+.vm-tone-missing   { --vm-tone: var(--vm-state-missing);   --vm-tone-ink: var(--vm-state-missing-ink); }
+.vm-tone-destroyed { --vm-tone: var(--vm-state-destroyed); --vm-tone-ink: var(--vm-state-destroyed-ink); }
+.vm-tone-damaged   { --vm-tone: var(--vm-state-damaged);   --vm-tone-ink: var(--vm-state-damaged-ink); }
+.vm-tone-primary   { --vm-tone: var(--vm-primary);         --vm-tone-ink: var(--vm-primary-ink); }
+.vm-tone-accent    { --vm-tone: var(--vm-accent);          --vm-tone-ink: var(--vm-accent-ink); }
+.vm-tone-fav       { --vm-tone: var(--vm-fav);             --vm-tone-ink: var(--vm-fav-ink); }
+
+/* ------------------------------------------------------------------------------------------ buttons */
+
+.vm-btn {
+    --vm-btn-bg: var(--vm-surface-2);
+    --vm-btn-fg: var(--vm-text);
+    --vm-btn-border: var(--vm-border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: var(--vm-tap);
+    padding: 0 16px;
+    border: 1px solid var(--vm-btn-border);
+    border-radius: var(--vm-radius-sm);
+    background: var(--vm-btn-bg);
+    color: var(--vm-btn-fg);
+    font: 600 14px/1 var(--vm-font-body);
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--vm-dur) var(--vm-ease), box-shadow var(--vm-dur) var(--vm-ease),
+        border-color var(--vm-dur) var(--vm-ease), transform var(--vm-dur) var(--vm-ease), opacity var(--vm-dur);
+}
+
+.vm-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--vm-btn-bg), var(--vm-text) 8%); }
+.vm-btn:active:not(:disabled) { transform: translateY(1px); }
+.vm-btn:disabled { opacity: .45; cursor: not-allowed; }
+.vm-btn svg { flex: none; }
+
+.vm-btn-primary {
+    --vm-btn-bg: var(--vm-primary);
+    --vm-btn-fg: var(--vm-primary-contrast);
+    --vm-btn-border: transparent;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .08) inset, 0 6px 18px rgba(124, 89, 250, .35);
+}
+.vm-btn-primary:hover:not(:disabled) { background: var(--vm-primary-hover); box-shadow: var(--vm-glow); }
+
+.vm-btn-ghost {
+    --vm-btn-bg: transparent;
+    --vm-btn-border: transparent;
+}
+.vm-btn-ghost:hover:not(:disabled) { background: var(--vm-hover); }
+
+/* Square icon button (44px target) */
+.vm-btn-icon { width: var(--vm-tap); padding: 0; }
+
+.vm-btn-sm { min-height: 34px; padding: 0 12px; font-size: 13px; }
+
+/* ------------------------------------------------------------------------------------------ chips */
+
+/* Toggle chip: <button class="vm-chip vm-tone-ok" aria-pressed="false"><span class="vm-chip-icon"></span>Label</button> */
+:where(.vm-chip) { --vm-tone: var(--vm-text-muted); --vm-tone-ink: var(--vm-text); } /* default tone (0 specificity) */
+
+.vm-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: none;
+    min-height: 38px;
+    padding: 0 14px 0 11px;
+    border: 1px solid var(--vm-border);
+    border-radius: var(--vm-radius-pill);
+    background: color-mix(in srgb, var(--vm-surface-2) 70%, transparent);
+    color: var(--vm-text);
+    font: 600 13px/1 var(--vm-font-body);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color var(--vm-dur) var(--vm-ease), border-color var(--vm-dur) var(--vm-ease),
+        box-shadow var(--vm-dur) var(--vm-ease), color var(--vm-dur);
+}
+
+.vm-chip:hover { background: color-mix(in srgb, var(--vm-tone) 10%, var(--vm-surface-2)); }
+
+.vm-chip[aria-pressed="true"] {
+    border-color: var(--vm-tone);
+    background: color-mix(in srgb, var(--vm-tone) var(--vm-tone-mix), var(--vm-surface));
+    color: var(--vm-text);
+    box-shadow: 0 0 0 1px var(--vm-tone) inset, 0 0 14px color-mix(in srgb, var(--vm-tone) 40%, transparent);
+}
+
+/* Leading glyph of a chip: a tinted invader silhouette by default (mask), or any child svg */
+.vm-chip-icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    background: var(--vm-tone);
+    -webkit-mask: url('img/invader-logo.png') center / contain no-repeat;
+    mask: url('img/invader-logo.png') center / contain no-repeat;
+}
+.vm-chip-icon.is-svg { background: none; -webkit-mask: none; mask: none; color: var(--vm-tone); }
+.vm-chip-icon.is-svg svg { display: block; width: 16px; height: 16px; }
+
+/* ------------------------------------------------------------------------------------------ badges */
+
+/* Small status label: <span class="vm-badge vm-tone-destroyed">Détruit</span> */
+:where(.vm-badge) { --vm-tone: var(--vm-text-muted); --vm-tone-ink: var(--vm-text-muted); }
+
+.vm-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px 4px 8px;
+    border: 1px solid color-mix(in srgb, var(--vm-tone) 55%, transparent);
+    border-radius: var(--vm-radius-pill);
+    background: color-mix(in srgb, var(--vm-tone) var(--vm-tone-mix), transparent);
+    color: var(--vm-tone-ink);
+    font: 600 12px/1.1 var(--vm-font-body);
+    white-space: nowrap;
+}
+
+/* Square "pixel" dot in front of a badge */
+.vm-badge::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    flex: none;
+    background: var(--vm-tone);
+    box-shadow: 0 0 6px var(--vm-tone);
+}
+.vm-badge.no-dot::before { display: none; }
+
+/* ------------------------------------------------------------------------------------------ inputs */
+
+.vm-input {
+    width: 100%;
+    min-height: var(--vm-tap);
+    padding: 0 14px;
+    border: 1px solid var(--vm-border);
+    border-radius: var(--vm-radius-sm);
+    background: color-mix(in srgb, var(--vm-surface) 70%, transparent);
+    color: var(--vm-text);
+    font: 500 15px/1.2 var(--vm-font-body);
+    transition: border-color var(--vm-dur), box-shadow var(--vm-dur), background-color var(--vm-dur);
+}
+.vm-input::placeholder { color: var(--vm-text-muted); opacity: 1; }
+.vm-input:focus { border-color: var(--vm-accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--vm-accent) 25%, transparent); }
+
+/* ------------------------------------------------------------------------------------------ menus & tooltips */
+
+.vm-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    border: 1px solid var(--vm-glass-border);
+    border-radius: var(--vm-radius-md);
+    background: var(--vm-glass-strong);
+    box-shadow: var(--vm-shadow);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(16px) saturate(140%);
+    color: var(--vm-text);
+    z-index: var(--vm-z-menu);
+}
+.vm-menu[hidden] { display: none; }
+
+.vm-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--vm-tap);
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--vm-radius-sm);
+    background: transparent;
+    color: var(--vm-text);
+    font: 500 14px/1.2 var(--vm-font-body);
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.vm-menu-item:hover,
+.vm-menu-item.is-active { background: var(--vm-hover); }
+.vm-menu-item[aria-checked="true"],
+.vm-menu-item[aria-selected="true"] {
+    background: color-mix(in srgb, var(--vm-primary) 20%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--vm-primary) 60%, transparent) inset;
+}
+
+.vm-tip {
+    position: absolute;
+    width: max-content;
+    max-width: min(260px, calc(100vw - 32px));
+    padding: 8px 12px;
+    border: 1px solid var(--vm-glass-border);
+    border-radius: var(--vm-radius-sm);
+    background: var(--vm-glass-strong);
+    box-shadow: var(--vm-shadow-sm);
+    color: var(--vm-text);
+    font: 500 13px/1.35 var(--vm-font-body);
+    z-index: var(--vm-z-menu);
+    pointer-events: none;
+}
+.vm-tip[hidden] { display: none; }
+
+/* ------------------------------------------------------------------------------------------ pixel motifs */
+
+/* Stepped "pixel" corners (two steps of --vm-pixel). Use on small, borderless blocks (scores, tiles). */
+.vm-pixel-corners {
+    --s: var(--vm-pixel);
+    clip-path: polygon(
+        calc(var(--s) * 2) 0, calc(100% - var(--s) * 2) 0, calc(100% - var(--s) * 2) var(--s), calc(100% - var(--s)) var(--s),
+        calc(100% - var(--s)) calc(var(--s) * 2), 100% calc(var(--s) * 2), 100% calc(100% - var(--s) * 2),
+        calc(100% - var(--s)) calc(100% - var(--s) * 2), calc(100% - var(--s)) calc(100% - var(--s)),
+        calc(100% - var(--s) * 2) calc(100% - var(--s)), calc(100% - var(--s) * 2) 100%, calc(var(--s) * 2) 100%,
+        calc(var(--s) * 2) calc(100% - var(--s)), var(--s) calc(100% - var(--s)), var(--s) calc(100% - var(--s) * 2),
+        0 calc(100% - var(--s) * 2), 0 calc(var(--s) * 2), var(--s) calc(var(--s) * 2), var(--s) var(--s),
+        calc(var(--s) * 2) var(--s));
+}
+
+/* Invader silhouette in the current colour (decorative) */
+.vm-invader-glyph {
+    display: inline-block;
+    width: 1.25em;
+    height: 1.25em;
+    flex: none;
+    background: currentColor;
+    -webkit-mask: url('img/invader-logo.png') center / contain no-repeat;
+    mask: url('img/invader-logo.png') center / contain no-repeat;
+}
+
+/* ------------------------------------------------------------------------------------------ utilities */
+
+.vm-sr-only {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 1ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 1ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+/* ------------------------------------------------------------------------------------------ Bootstrap mapping */
+
+/* Map Bootstrap onto the tokens */
+[data-bs-theme] {
+    --bs-body-font-family: var(--vm-font-body);
+    --bs-font-monospace: var(--vm-font-mono);
+    --bs-body-bg: var(--vm-bg);
+    --bs-body-color: var(--vm-text);
+    --bs-secondary-color: var(--vm-text-muted);
+    --bs-tertiary-bg: var(--vm-surface-2);
+    --bs-border-color: var(--vm-border);
+    --bs-border-radius: var(--vm-radius-sm);
+    --bs-border-radius-lg: var(--vm-radius-md);
+    --bs-border-radius-xl: var(--vm-radius-lg);
+    --bs-primary: var(--vm-primary);
+    --bs-primary-rgb: 124, 89, 250;
+    --bs-link-color: var(--vm-primary);
+    --bs-link-hover-color: var(--vm-primary-hover);
+    --bs-focus-ring-color: rgba(124, 89, 250, 0.35);
+}
+
+.btn-primary {
+    --bs-btn-bg: var(--vm-primary);
+    --bs-btn-border-color: var(--vm-primary);
+    --bs-btn-hover-bg: var(--vm-primary-hover);
+    --bs-btn-hover-border-color: var(--vm-primary-hover);
+    --bs-btn-active-bg: var(--vm-primary-hover);
+    --bs-btn-active-border-color: var(--vm-primary-hover);
+    --bs-btn-disabled-bg: var(--vm-primary);
+    --bs-btn-disabled-border-color: var(--vm-primary);
+}
+
+.card, .modal-content, .dropdown-menu, .list-group {
+    --bs-card-bg: var(--vm-surface);
+    --bs-modal-bg: var(--vm-surface);
+    --bs-dropdown-bg: var(--vm-surface);
+    --bs-list-group-bg: var(--vm-surface);
+}

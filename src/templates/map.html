@@ -3,105 +3,66 @@
 {% block title %}VaderMap{% endblock %}
 
 {% block head %}
-<!-- LEAFLET -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
-
-<!-- LEAFLET - MARKERCLUSTERS -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
-<script src="https://cdn.jsdelivr.net/npm/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<!-- MAPLIBRE GL JS (pinned + SRI) -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css" integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js" integrity="sha384-5+cfbwT0iiub6VsQAdn6yz16nr6sDiQoHx6tm4O8OVYXHYOxcffFmCJBL0dgdvGp" crossorigin="anonymous"></script>
 
 <link rel="stylesheet" href="{{ url_for('static', filename='map.css') }}">
 {% endblock %}
 
 {% block body %}
-    <div id="map"></div>
+    <main id="map" aria-label="Carte des invaders"></main>
 
-    <div class="space-invaders position-fixed fixed-top center-pos bg-dark p-3 border m-3 w-auto d-flex align-items-center gap-1" style="border-radius: 30px; font-size: smaller;">
-        <span class="title">
-            <h1><a href="{{ url_for('home') }}">VaderMap</a></h1>
-            <img src="{{ url_for('static', filename='img/invader-logo-white.png') }}" alt="Invader Logo">
-        </span>
+    <!-- TOP BAR: logo -> home, search, user -> profile, score (mine/total) -->
+    <header id="map-topbar" class="vm-topbar vm-glass">
+        <a class="vm-brand vm-focusable" href="{{ url_for('home') }}" title="Accueil">
+            <span class="vm-brand-logo" aria-hidden="true"><span class="vm-invader-glyph"></span></span>
+            <span class="vm-brand-name vm-mono">VaderMap</span>
+        </a>
 
-        <small class="conn-text m-0">Connecté en tant que <strong><a href="{{ url_for('my_profile') }}">{{ current_user.name }}</a></strong> <span id="invaders-count">({{ current_user.invaders|length }}/{{ invaders|length }})</span></small>
-    </div>
-
-    <div class="position-fixed fixed-bottom center-pos bg-dark p-3 border m-3 d-flex align-items-center gap-3" style="z-index: 501; border-radius: 30px;">
-        <div class="input-group d-flex flex-column gap-2 flex-grow-1">
-            <select name="filters" id="select-filters" class="selectpicker mw-100" multiple placeholder="Filtres">
-                <optgroup label="claim">
-                    <option value="claimed">Marqués</option>
-                    <option value="unclaimed">Non marqués</option>
-                </optgroup>
-                <optgroup label="state">
-                    <option value="active">Bon état</option>
-                    <option value="damaged">Abîmés</option>
-                    <option value="broken">Détruits</option>
-                    <option value="inexistent">Introuvables</option>
-                </optgroup>
-                <option value="favorite">Favoris</option>
-            </select>
+        <div class="vm-search" id="map-search" role="search">
+            <label class="vm-sr-only" for="map-search-input">Rechercher un invader ou un lieu</label>
+            <div class="vm-search-field">
+                <svg class="vm-search-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+                <input id="map-search-input" class="vm-input vm-search-input" type="search" inputmode="search"
+                       placeholder="Invader ou lieu…" autocomplete="off" autocapitalize="off" spellcheck="false"
+                       enterkeyhint="search" role="combobox" aria-autocomplete="list" aria-expanded="false"
+                       aria-controls="map-search-results">
+                <button type="button" class="vm-search-clear vm-focusable" aria-label="Effacer la recherche" hidden>
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                </button>
+            </div>
+            <div class="vm-search-panel vm-menu" id="map-search-panel" hidden>
+                <ul class="vm-search-results" id="map-search-results" role="listbox" aria-label="Résultats de recherche"></ul>
+                <p class="vm-search-status" role="status" aria-live="polite"></p>
+            </div>
         </div>
-        <div class="vr"></div>
-        <div id="center-to-pos-container">
-            <button id="center-to-pos" class="btn btn-primary btn-sm" style="border-radius: 15px;">
-                <span>Centrer</span>
+
+        <div class="vm-player">
+            <span class="vm-sr-only">Connecté en tant que </span>
+            <a class="vm-player-name vm-focusable" href="{{ url_for('my_profile') }}" title="Mon profil"><span class="vm-player-text">{{ current_user.name }}</span></a>
+            <span class="vm-score vm-pixel-corners" title="Invaders marqués / total">
+                <span class="vm-score-label" aria-hidden="true">Score</span>
+                <span id="invaders-count" class="vm-score-value">({{ current_user.invaders|length }}/{{ invaders|length }})</span>
+            </span>
+        </div>
+    </header>
+
+    <div id="map-controls" class="map-controls"></div>
+
+    <!-- BOTTOM BAR: filter chips (js/map/filters.js) + "Centrer" -->
+    <div id="map-bottom-bar" class="vm-bottombar vm-glass">
+        <div id="map-filters" class="vm-filters"></div>
+        <div id="center-to-pos-container" class="vm-locate">
+            <button id="center-to-pos" type="button" class="vm-btn vm-btn-primary vm-locate-btn" title="Centrer sur ma position">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+                <span class="vm-locate-label">Centrer</span>
             </button>
+            <div id="center-to-pos-tip" class="vm-tip vm-locate-tip" role="tooltip" hidden>Localisation impossible.</div>
         </div>
     </div>
-
-    <style>
-        .bootstrap-select {
-            width: 100% !important;
-            max-width: 100%;
-        }
-
-        .bootstrap-select .dropdown-toggle {
-            width: 100% !important;
-            white-space: normal;
-            border-radius: 15px;
-        }
-
-        .bootstrap-select .dropdown-menu {
-            border-radius: 15px;
-            margin-bottom: 20px !important;
-        }
-
-        .bootstrap-select .filter-option-inner-inner {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.25rem;
-            font-size: small;
-        }
-    </style>
 {% endblock %}
 
 {% block scripts %}
-    <!-- <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.4.1/socket.io.min.js"></script> -->
-    <script src="{{ url_for('static', filename='mapping.js') }}"></script>
-    <script>
-        (async () => { 
-            // const vaderWS = new VaderWS(); 
-            const vaderMap = new VaderMap('map', /* vaderWS */);
-            
-            const urlParams = new URLSearchParams(window.location.search);
-            const lat = urlParams.get('lat');
-            const lng = urlParams.get('lng');
-            
-            if(lat && lng) {
-                await vaderMap.init(false) // 'false' prevents centering to the user's position instead of the invader (when geoloc is activated).
-                    .then(() => {
-                        vaderMap.centerToInvader(parseFloat(lat), parseFloat(lng));
-                        history.pushState({}, document.title, window.location.pathname);
-                    });
-            } else {
-                await vaderMap.init();
-            }
-
-            document.getElementById('center-to-pos').addEventListener('click', e => {
-                vaderMap.centerToPosition();
-            })
-        })();
-    </script>
+    <script type="module" src="{{ url_for('static', filename='js/pages/map.js') }}"></script>
 {% endblock %}

@@ -1,82 +1,82 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@100&display=swap');
+/* Stats page */
+.st-title { font-size: 24px; line-height: 1.2; }
 
-* {
+.st-card {
+    background: var(--vm-surface);
+    border: 1px solid var(--vm-border);
+    border-radius: var(--vm-radius-md);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+.st-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--vm-tap); }
+.st-card-title { font-size: 16px; font-weight: 700; }
+.st-total { font-size: 22px; color: var(--vm-primary-ink); line-height: 1; }
+
+.st-chart { min-width: 0; }
+#graph { width: 100%; height: 240px; }
+
+.st-pager { display: flex; align-items: center; gap: 8px; }
+.st-page { min-width: 56px; text-align: center; color: var(--vm-text-muted); font-size: 13px; }
+
+/* Timeline */
+.st-logs {
+    list-style: none;
     margin: 0;
-    padding: 0;
-    font-family: 'JetBrains Mono', monospace;
-    font-weight: bold;
-    user-select: none;
-}
-
-body {
-    width: 100vw;
-    height: 100vh;
-    display: flex;
-    justify-content: center;
-}
-
-.container {
+    padding: 0 0 0 18px;
+    position: relative;
     display: flex;
     flex-direction: column;
-    align-items: center;
+    gap: 14px;
 }
-
-.container > header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 20px;
+.st-logs:empty::before { content: 'Chargement…'; color: var(--vm-text-muted); }
+.st-logs::before { content: none; }
+.st-logs:not(:empty)::before {
+    content: '';
+    position: absolute;
+    left: 4px; top: 6px; bottom: 6px;
+    width: 2px;
+    background: var(--vm-border);
 }
-
-.container > header > a > img {
-    width: 30px;
-    height: auto;
+.st-log { --vm-tone: var(--vm-primary); position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.st-log::before {
+    content: '';
+    position: absolute;
+    left: -18px; top: 4px;
+    width: 10px; height: 10px;
+    background: var(--vm-tone);
+    box-shadow: 0 0 8px var(--vm-tone);
 }
+.st-log[data-type="1"] { --vm-tone: var(--vm-state-ok); }
+.st-log[data-type="3"] { --vm-tone: var(--vm-state-damaged); }
+.st-log[data-type="4"] { --vm-tone: var(--vm-accent); }
+.st-log[data-type="5"] { --vm-tone: var(--vm-state-missing); }
 
-.container > .stats,
-.container > .logs {
-    width: fit-content;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-direction: column;
-    gap: 25px;
-    overflow-x: hidden;
+.st-date {
+    padding: 3px 9px;
+    border: 1px solid var(--vm-border);
+    border-radius: var(--vm-radius-pill);
+    background: var(--vm-surface-2);
+    color: var(--vm-text-muted);
+    font-size: 12px;
+    line-height: 1.2;
 }
+.st-log-text { font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.st-log-text small { font-size: inherit; }
+.st-link { text-decoration: none; font-weight: 600; }
+.st-link:hover { text-decoration: underline; }
+.st-inv small { font-family: var(--vm-font-mono); }
+.st-log-text .text-success-emphasis { color: var(--vm-state-ok-ink) !important; }
+.st-log-text .text-danger-emphasis { color: var(--vm-state-destroyed-ink) !important; }
+.st-log-text .text-warning-emphasis { color: var(--vm-state-damaged-ink) !important; }
+.st-log-text .text-secondary-emphasis { color: var(--vm-state-missing-ink) !important; }
 
-.container > .logs > .logs-container {
-    max-height: 300px;
-    overflow: scroll;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    align-items: center;
-}
-
-.container > .logs > .logs-container > button {
-    outline: none;
-    background: none;
-    color: rgb(32, 89, 196);
-    border: none;
-    cursor: pointer;
-}
-
-#logs-ul {
-    padding: 30px;
-}
-
-#logs-ul > li > a {
-    color: #2fd44b;
-    text-decoration: none;
-}
-
-#graph {
-    width: 700px;
-    height: 500px;
-}
-
-@media screen and (max-width: 745px) {
-    #graph {
-        width: 425px;
-    }
+@media (min-width: 768px) {
+    .st-title { font-size: 28px; }
+    .st-card { padding: 20px; }
+    #graph { height: 320px; }
+    .st-log { flex-direction: row; align-items: baseline; gap: 14px; }
+    .st-date { flex: none; min-width: 92px; text-align: center; }
 }

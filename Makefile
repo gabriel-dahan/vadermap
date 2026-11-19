@@ -1,6 +1,7 @@
 # VaderMap — common tasks. `make help` lists them.
 .DEFAULT_GOAL := help
-.PHONY: help install dev run test migrate migration deploy setup-vps status logs ssh
+E2E_WORKERS ?= 6
+.PHONY: help install dev run test e2e e2e-serial migrate migration deploy setup-vps status logs ssh
 
 help: ## List the available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -16,6 +17,12 @@ run: ## Run with gunicorn, like production
 
 test: ## Run the test suite
 	uv run pytest -q
+
+e2e: ## Run the Playwright e2e tests in parallel (E2E_WORKERS=n, default 6; needs: uv run playwright install chromium)
+	uv run pytest -m e2e -q -n $(E2E_WORKERS) tests/e2e
+
+e2e-serial: ## Run the e2e tests in one process (debugging)
+	uv run pytest -m e2e -q -p no:xdist tests/e2e
 
 migrate: ## Apply database migrations
 	uv run flask --app app db upgrade

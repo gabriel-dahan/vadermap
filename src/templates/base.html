@@ -1,35 +1,67 @@
 {% extends 'root.html' %}
 
+{% block head %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='pages.css') }}">
+{% endblock head %}
+
 {% block body %}
     {% block ext_content %}
     {% endblock %}
 
-    <div class="container d-flex align-items-center justify-content-center mt-5 mb-5 text-center">
-        <div class="d-flex flex-column gap-3 align-items-center">
+    <div class="pg-shell">
+        {% block topbar %}
+        {% set ep = request.endpoint %}
+        {% set on_profile = ep == 'my_profile' or (ep == 'user_profile' and current_user.is_authenticated and request.view_args.get('username') == current_user.name) %}
+        <header class="pg-topbar">
+            <div class="pg-topbar-inner">
+                <a class="pg-brand vm-focusable" href="{{ url_for('home') }}" aria-label="VaderMap, accueil">
+                    <span class="vm-invader-glyph pg-brand-glyph" aria-hidden="true"></span>
+                    <span class="pg-brand-name vm-mono">VaderMap</span>
+                </a>
+                <nav class="pg-nav" aria-label="Navigation principale">
+                    <a class="pg-nav-link vm-focusable" href="{{ url_for('map') }}" {% if ep == 'map' %}aria-current="page"{% endif %}>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></svg>
+                        <span>Carte</span>
+                    </a>
+                    {% if current_user.is_authenticated %}
+                    <a class="pg-nav-link vm-focusable" href="{{ url_for('my_profile') }}" {% if on_profile %}aria-current="page"{% endif %}>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.200 3.600-7 8-7s8 2.800 8 7"/></svg>
+                        <span>Profil</span>
+                    </a>
+                    {% else %}
+                    <a class="pg-nav-link vm-focusable" href="{{ url_for('login') }}" {% if ep in ('login', 'signup') %}aria-current="page"{% endif %}>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.200 3.600-7 8-7s8 2.800 8 7"/></svg>
+                        <span>Connexion</span>
+                    </a>
+                    {% endif %}
+                    <a class="pg-nav-link vm-focusable" href="{{ url_for('stats') }}" {% if ep == 'stats' %}aria-current="page"{% endif %}>
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+                        <span>Stats</span>
+                    </a>
+                    <button type="button" class="pg-nav-link pg-theme-btn vm-focusable" id="theme-toggle" aria-label="Changer de thème">
+                        <svg class="pg-ico-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg>
+                        <svg class="pg-ico-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/></svg>
+                    </button>
+                </nav>
+            </div>
+        </header>
+        {% endblock topbar %}
+
+        <main class="pg-main {% block main_class %}{% endblock %}" id="main">
             {% block content %}
             {% endblock %}
-        </div>
+        </main>
+
+        <footer class="pg-footer">
+            <p class="pg-footer-text">© {{ now().year }} VaderMap <small>({{ version }})</small></p>
+            <div class="form-check form-switch pg-switch">
+                <input class="form-check-input" type="checkbox" role="switch" id="darkmode-switch" value="on">
+                <label class="form-check-label" for="darkmode-switch">Mode sombre</label>
+            </div>
+        </footer>
     </div>
 
-    <footer class="py-3 my-4 position-relative">
-        <hr>
-        <p class="text-center text-body-secondary">© {{ now().year }} VaderMap <small>({{ version }})</small></p>
-        <div class="form-check form-switch position-absolute d-flex gap-2 align-items-center" style="top: 45px; right: 10px;">
-            <input class="form-check-input" type="checkbox" role="switch" id="darkmode-switch" value="on">
-            <label><img src="{{ url_for('static', filename='img/darkmode.svg') }}" alt="Dark mode" width="15px"></label>
-        </div>
-    </footer>
-
     <script>
-        const clickableElements = document.querySelectorAll('tr, button, div');
-        clickableElements.forEach(element => {
-            let href = element.getAttribute('href');
-            if(href) {
-                element.onclick = () => { window.location = href; };
-            }
-        });
-
-
         const darkModeSwitch = document.getElementById('darkmode-switch');
         const html = document.documentElement;
         // The switch is "on" in dark mode (the theme itself is rendered server-side in root.html).
@@ -39,6 +71,8 @@
             {% if current_user.is_authenticated %}
             fetch('/api/change-theme', { method: 'POST' });
             {% endif %}
-        })
+        });
+        // The top bar button drives the same switch.
+        document.getElementById('theme-toggle').addEventListener('click', () => darkModeSwitch.click());
     </script>
 {% endblock body %}

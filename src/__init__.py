@@ -1,5 +1,7 @@
 import math
 import os
+import time
+from collections import defaultdict, deque
 from datetime import datetime
 from functools import wraps
 from urllib.parse import urlsplit
@@ -412,6 +414,58 @@ def get_invader_image():
 @secured_api('/get-cities')
 def get_cities():
     return jsonify({ 'cities' : scraper.get_cities() })
+
+from .routing import RoutingError, walking_route
+
+ROUTE_MAX_POINTS = 10
+ROUTE_MAX_REQUESTS_PER_MINUTE = 20
+_route_requests: defaultdict[int, deque] = defaultdict(deque)  # user id -> timestamps of recent requests
+
+def _route_rate_limited(user_id: int) -> bool:
+    now = time.monotonic()
+    hits = _route_requests[user_id]
+    while hits and now - hits[0] > 60:
+        hits.popleft()
+    if len(hits) >= ROUTE_MAX_REQUESTS_PER_MINUTE:
+        return True
+    hits.append(now)
+    return False
+
+def _parse_route_points(raw) -> list[tuple[float, float]] | None:
+    if not isinstance(raw, list) or not 2 <= len(raw) <= ROUTE_MAX_POINTS:
+        return None
+    points = []
+    for pair in raw:
+        if not (isinstance(pair, list) and len(pair) == 2):
+            return None
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in pair):
+            return None
+        lat, lng = pair
+        if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+            return None
+        points.append((float(lat), float(lng)))
+    return points
+
+@secured_api('/route', methods = ['POST'])
+def route():
+    data = _json_body()
+    if not isinstance(data, dict):
+        data = {}
+    points = _parse_route_points(data.get('points'))
+    optimize = data.get('optimize', False)
+    if points is None or not isinstance(optimize, bool):
+        return jsonify({
+            'error': f'points must be 2 to {ROUTE_MAX_POINTS} [lat, lng] pairs within range; optimize must be a boolean.'
+        }), 400
+
+    if _route_rate_limited(current_user.id):
+        return jsonify({'error': 'Trop de demandes, réessayez dans une minute.'}), 429
+
+    try:
+        result = walking_route(points, optimize)
+    except RoutingError as exc:
+        return jsonify({'error': str(exc)}), 502
+    return jsonify(result)
 
 __app__.register_blueprint(api, url_prefix = '/api')
 

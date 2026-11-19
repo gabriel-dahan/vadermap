@@ -1,0 +1,37 @@
+{# Shared auth form body: fields (floating labels, inline errors), CSRF, submit. Usage: {{ auth_form(form, new_password=True) }} #}
+{% macro auth_form(form, new_password=False) %}
+    <form method="POST" action="" novalidate class="au-form">
+        {{ form.hidden_tag() }}
+        {% for field in form %}
+            {% if field.type not in ['SubmitField', 'HiddenField', 'CSRFTokenField'] %}
+                {% set ac = 'username' if field.name == 'username' else ('off' if field.name == 'master_pwd' else ('new-password' if (new_password or field.name in ('new_password', 'confirm_password')) else 'current-password')) %}
+                <div class="au-field">
+                    <div class="form-floating">
+                        {% if field.errors %}
+                            {{ field(class = field.render_kw.class_ ~ ' is-invalid', placeholder = field.label.text, autocomplete = ac, autocapitalize = 'off', spellcheck = 'false', **{'aria-invalid': 'true', 'aria-describedby': field.id ~ '-error'}) }}
+                        {% else %}
+                            {{ field(placeholder = field.label.text, autocomplete = ac, autocapitalize = 'off', spellcheck = 'false') }}
+                        {% endif %}
+                        {{ field.label(class = 'form-label') }}
+                    </div>
+                    {% if field.errors %}
+                        <div class="au-errors" id="{{ field.id }}-error" role="alert">
+                            {% for error in field.errors %}
+                                <div class="au-error">{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                </div>
+            {% endif %}
+        {% endfor %}
+        {{ form.submit(class = "btn btn-primary au-submit") }}
+    </form>
+{% endmacro %}
+
+{% macro auth_head(title, subtitle=None) %}
+    <a class="au-logo vm-focusable" href="{{ url_for('home') }}" aria-label="VaderMap, accueil">
+        <span class="vm-invader-glyph" aria-hidden="true"></span>
+    </a>
+    <h1 class="au-title vm-display">{{ title }}</h1>
+    {% if subtitle %}<p class="au-sub">{{ subtitle }}</p>{% endif %}
+{% endmacro %}
