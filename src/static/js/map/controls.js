@@ -10,6 +10,7 @@ const SVG = {
     heading: '<path d="M12 3 L19 20 L12 16 L5 20 Z" fill="currentColor"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M5 12h14"/>',
+    route: '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h6"/>',
 };
 
 const STYLES = [['plan', 'Plan'], ['sombre', 'Sombre'], ['satellite', 'Satellite']];
@@ -41,9 +42,12 @@ export class MapControls {
     /**
      * @param {import('./vadermap.js').VaderMap} vaderMap
      * @param {HTMLElement} root the `#map-controls` container
+     * @param {{route?: import('./routing.js').RoutePlanner, streetview?: import('./streetview.js').StreetView}} extras
      */
-    constructor(vaderMap, root) {
+    constructor(vaderMap, root, { route = null, streetview = null } = {}) {
         this.vm = vaderMap;
+        this.route = route;
+        this.streetview = streetview;
         this.map = vaderMap.map;
         this.root = root;
         this.followMode = 'off';
@@ -79,6 +83,12 @@ export class MapControls {
         this.layersBtn.setAttribute('aria-expanded', 'false');
         this.followBtn = this._button('follow', FOLLOW_TITLES.off, { content: icon('follow') });
         this.followBtn.dataset.follow = 'off';
+        this.routeBtn = this._button('route', 'Itinéraire à pied', { content: icon('route') });
+        this.routeBadge = document.createElement('span');
+        this.routeBadge.className = 'map-ctrl-badge vm-display';
+        this.routeBadge.hidden = true;
+        this.routeBadge.setAttribute('aria-hidden', 'true');
+        this.routeBtn.append(this.routeBadge);
         this.zoomIn = this._button('zoom-in', 'Zoom avant', { content: icon('plus') });
         this.zoomOut = this._button('zoom-out', 'Zoom arrière', { content: icon('minus') });
 
@@ -132,6 +142,31 @@ export class MapControls {
         sep.setAttribute('role', 'separator');
         this.menu.append(sep, this.menu3d);
 
+        // Extras: walking route and street photos (tray / viewer live in routing.js / streetview.js)
+        const extraSep = document.createElement('div');
+        extraSep.className = 'map-ctrl-menu-sep';
+        extraSep.setAttribute('role', 'separator');
+        this.menu.append(extraSep);
+        const extraItem = (cls, swatch, title, hint, role, withSwitch) => {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = `map-ctrl-menu-item vm-menu-item ${cls}`;
+            item.setAttribute('role', role);
+            item.innerHTML = `<span class="map-ctrl-swatch ${swatch}" aria-hidden="true"></span>`
+                + `<span class="map-ctrl-menu-text"><span class="map-ctrl-menu-title"></span>`
+                + `<span class="map-ctrl-menu-hint"></span></span>`
+                + (withSwitch ? '<span class="map-ctrl-switch" aria-hidden="true"></span>' : '<span class="map-ctrl-count vm-display" aria-hidden="true" hidden></span>');
+            item.querySelector('.map-ctrl-menu-title').textContent = title;
+            item.querySelector('.map-ctrl-menu-hint').textContent = hint;
+            return item;
+        };
+        this.menuRoute = extraItem('map-ctrl-menu-route', 'is-route', 'Itinéraire', 'À pied, entre invaders', 'menuitem', false);
+        this.menuPhotos = extraItem('map-ctrl-menu-photos', 'is-photos', 'Photos de rue (Panoramax)', 'Touchez une ligne', 'menuitemcheckbox', true);
+        this.menuPhotos.setAttribute('aria-checked', 'false');
+        if (this.route) this.menu.append(this.menuRoute);
+        if (this.streetview) this.menu.append(this.menuPhotos);
+        if (!this.route && !this.streetview) extraSep.remove();
+
         const layersWrap = document.createElement('div');
         layersWrap.className = 'map-ctrl-layers';
         layersWrap.append(this.layersBtn, this.menu);
@@ -145,6 +180,7 @@ export class MapControls {
         const main = document.createElement('div');
         main.className = 'map-ctrl-group vm-glass';
         main.append(this.compassBtn, this.btn3d, layersWrap, this.followBtn);
+        if (this.route) main.append(this.routeBtn);
         const zoom = document.createElement('div');
         zoom.className = 'map-ctrl-group map-ctrl-zoom vm-glass';
         zoom.append(this.zoomIn, this.zoomOut);
@@ -201,6 +237,44 @@ export class MapControls {
             }
         });
 
+        // Route + street photos (menu entries on every screen, a column button on desktop)
+        if (this.route) {
+            const syncRoute = () => {
+                const n = this.route.count, open = this.route.open;
+                this.routeBtn.setAttribute('aria-pressed', String(open));
+                this.routeBtn.classList.toggle('has-items', n > 0);
+                this.routeBadge.hidden = n === 0;
+                this.routeBadge.textContent = String(n);
+                this.routeBtn.title = n ? `Itinéraire à pied (${n} point${n > 1 ? 's' : ''})` : 'Itinéraire à pied';
+                this.routeBtn.setAttribute('aria-label', this.routeBtn.title);
+                const count = this.menuRoute.querySelector('.map-ctrl-count');
+                count.hidden = n === 0;
+                count.textContent = `${n}/10`;
+                this.menuRoute.classList.toggle('is-on', open);
+                this._syncExtraDot();
+            };
+            this.route.onChange(syncRoute);
+            syncRoute();
+            const toggleRoute = () => this.route.setOpen(!this.route.open);
+            this.routeBtn.addEventListener('click', toggleRoute);
+            this.menuRoute.addEventListener('click', () => {
+                this.route.setOpen(true);
+                this._closeMenu();
+            });
+        }
+        if (this.streetview) {
+            const syncPhotos = () => {
+                this.menuPhotos.setAttribute('aria-checked', String(this.streetview.enabled));
+                this._syncExtraDot();
+            };
+            this.streetview.onChange(syncPhotos);
+            this.menuPhotos.addEventListener('click', () => {
+                this.streetview.toggle();
+                this._closeMenu();
+            });
+            syncPhotos();
+        }
+
         // Zoom (desktop only, hidden by CSS on touch screens)
         this.zoomIn.addEventListener('click', () => map.zoomIn());
         this.zoomOut.addEventListener('click', () => map.zoomOut());
@@ -235,9 +309,25 @@ export class MapControls {
         syncAvailability();
     }
 
+    /** Dot on the layers button while an extra (street photos, a route in progress) is active. */
+    _syncExtraDot() {
+        const on = Boolean(this.streetview?.enabled || this.route?.count);
+        this.layersBtn.classList.toggle('has-extra', on);
+    }
+
     _openMenu() {
         this.menu.hidden = false;
+        this.menu.style.transform = '';
         this.layersBtn.setAttribute('aria-expanded', 'true');
+        // keep the (tall) menu between the top bar and the bottom bar
+        const r = this.menu.getBoundingClientRect();
+        const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--map-top-bar-offset')) || 0) + 8;
+        const bottom = window.innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--map-bottom-bar-offset')) || 0) - 8;
+        let dy = 0;
+        if (r.bottom > bottom) dy = bottom - r.bottom;
+        if (r.top + dy < top) dy = top - r.top;
+        if (dy) this.menu.style.transform = `translateY(${Math.round(dy)}px)`;
+        this.menu.style.maxHeight = `${Math.max(200, bottom - top)}px`;
     }
 
     _closeMenu() {

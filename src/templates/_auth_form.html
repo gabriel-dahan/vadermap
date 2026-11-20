@@ -30,7 +30,7 @@
 
 {% macro auth_head(title, subtitle=None) %}
     <a class="au-logo vm-focusable" href="{{ url_for('home') }}" aria-label="VaderMap, accueil">
-        <span class="vm-invader-glyph" aria-hidden="true"></span>
+        <img class="vm-logo" src="{{ url_for('static', filename='img/invader-logo-white.png') }}" alt="" aria-hidden="true">
     </a>
     <h1 class="au-title vm-display">{{ title }}</h1>
     {% if subtitle %}<p class="au-sub">{{ subtitle }}</p>{% endif %}

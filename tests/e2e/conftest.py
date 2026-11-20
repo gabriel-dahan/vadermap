@@ -1,6 +1,7 @@
 """End-to-end (Playwright) infrastructure for VaderMap.
 
-Run with ``make e2e`` (``uv run pytest -m e2e -q tests/e2e``). These tests are excluded from the default
+Run with ``make e2e`` (pytest-xdist, ``E2E_WORKERS`` processes, default 4: each worker has its own database file
+and its own server port) or ``make e2e-serial`` (one process, for debugging). These tests are excluded from the default
 ``pytest`` run (``make test`` / deploy) because they need a browser (``uv run playwright install chromium``).
 
 Layout
@@ -50,6 +51,7 @@ import threading
 from datetime import datetime, timedelta
 
 import pytest
+import requests
 from passlib.hash import sha256_crypt
 from werkzeug.serving import make_server
 
@@ -202,13 +204,25 @@ def browser_context_args(browser_context_args):
 @pytest.fixture(scope='session')
 def browser_type_launch_args(browser_type_launch_args):
     """WebGL (MapLibre) in headless Chromium: software rendering through SwiftShader."""
-    args = [*browser_type_launch_args.get('args', []), '--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+    args = [*browser_type_launch_args.get('args', []), '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+            # parallel pages must keep rendering frames (MapLibre only fires 'load' from its render loop)
+            '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+            '--disable-background-timer-throttling']
     return {**browser_type_launch_args, 'args': args}
 
 
 # url -> (status, headers, body) of remote static resources, shared by every test of the session.
 _REMOTE_CACHE = {}
 _DROPPED_HEADERS = {'content-encoding', 'content-length', 'transfer-encoding'}
+
+
+def _fetch_remote(url, request_headers):
+    """Fetch a remote static file with ``requests``. Playwright's own ``route.fetch`` sometimes stalls for tens
+    of seconds on the first connection to a host here (IPv6 happy-eyeballs), which hung whole tests."""
+    headers = {k: v for k, v in request_headers.items() if k.lower() in {'accept', 'accept-language', 'user-agent'}}
+    r = requests.get(url, headers=headers, timeout=15)
+    out = {k: v for k, v in r.headers.items() if k.lower() not in _DROPPED_HEADERS}
+    return r.status_code, out, r.content
 
 
 def _serve_cached(route):
@@ -219,14 +233,13 @@ def _serve_cached(route):
     try:
         hit = _REMOTE_CACHE.get(request.url)
         if hit is None:
-            response = route.fetch()
-            if response.status != 200:
-                route.fulfill(response=response)
-                return
-            headers = {k: v for k, v in response.headers.items() if k.lower() not in _DROPPED_HEADERS}
-            hit = _REMOTE_CACHE[request.url] = (response.status, headers, response.body())
+            hit = _fetch_remote(request.url, request.headers)
+            if hit[0] == 200:
+                _REMOTE_CACHE[request.url] = hit
         status, headers, body = hit
         route.fulfill(status=status, headers=headers, body=body)
+    except requests.RequestException:
+        route.abort()
     except PlaywrightError:  # the test ended (context closed) while the request was in flight
         pass
 
@@ -236,6 +249,9 @@ def context(context):
     """Hermetic network: map tiles are aborted; style JSON / sprites / glyphs / CDN files are fetched once per
     session and served from memory."""
     context.route(ui.CACHED_URL_RE, _serve_cached)
+    # Third-party services: never reached. Tests that exercise them fake the responses with ``page.route`` (page
+    # routes win over context routes). The Panoramax viewer bundle is blocked too: the app then shows the plain photo.
+    context.route(ui.EXTERNAL_URL_RE, lambda route: route.abort())
     context.route(ui.TILE_URL_RE, lambda route: route.abort())  # registered last => checked first
     context.set_default_timeout(10_000)
     return context

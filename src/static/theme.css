@@ -427,3 +427,12 @@
     --bs-dropdown-bg: var(--vm-surface);
     --bs-list-group-bg: var(--vm-surface);
 }
+
+/* Brand logo: the original image (img/invader-logo-white.png), displayed as-is. */
+.vm-logo {
+    display: block;
+    flex: none;
+    width: 1.25em;
+    height: 1.25em;
+    object-fit: contain;
+}

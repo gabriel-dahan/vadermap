@@ -19,27 +19,27 @@ def cell_labels(page):
 def test_home_lists_users_with_privilege_star(login, base_url):
     page = login('alice')
     expect(page.get_by_text('Collaborateurs')).to_be_visible()
-    buttons = ui.home_user_buttons(page)
-    texts = [re.sub(r'\s+', ' ', t).strip() for t in buttons.all_inner_texts()]
-    assert texts == ['alice (*)', 'bob', 'carol']
+    links = ui.home_user_links(page)
+    texts = [re.sub(r'\s+', ' ', t).strip() for t in links.all_inner_texts()]
+    assert texts == ['A alice (*)', 'B bob', 'C carol']
     expect(page.get_by_text("possèdent des privilèges spéciaux")).to_be_visible()
 
 
 def test_home_is_public_and_user_button_opens_the_profile(page, base_url, seed):
     page.goto(base_url)
-    page.get_by_role('button', name='bob').click()
+    ui.home_user_links(page).filter(has_text='bob').click()
     page.wait_for_url(f'{base_url}/user/bob')
 
 
 def test_home_buttons_navigate(login, base_url):
     page = login('alice')
-    page.get_by_role('button', name='Accéder à la carte').click()
+    page.get_by_role('link', name='Accéder à la carte').click()
     page.wait_for_url(f'{base_url}/map')
     page.go_back()
-    page.get_by_role('button', name='Votre profil').click()
+    page.get_by_role('link', name='Votre profil').click()
     page.wait_for_url(f'{base_url}/user/alice')
     page.go_back()
-    page.get_by_role('button', name='Ajouts & Stats').click()
+    page.get_by_role('link', name='Ajouts & Stats').click()
     page.wait_for_url(f'{base_url}/stats')
 
 
@@ -51,18 +51,20 @@ def test_profile_grid_shows_every_invader(login, base_url):
     page.wait_for_url(f'{base_url}/user/alice')
     assert cell_labels(page) == PROFILE_ORDER
     expect(ui.profile_count_text(page)).to_have_text(f'{len(d.ALICE_CLAIMED)}/{d.TOTAL} invaders')
-    expect(page.get_by_role('button', name='Modifier le profil')).to_be_visible()
-    expect(page.get_by_role('button', name='Se déconnecter')).to_be_visible()
+    expect(page.get_by_role('link', name='Modifier le profil')).to_be_visible()
+    expect(page.get_by_role('link', name='Se déconnecter')).to_be_visible()
 
 
 def test_profile_marked_cells_and_icons(login, base_url):
     page = login('alice')
     page.goto(f'{base_url}/user/alice')
     for label in ['PA_10', 'PA_12', 'PA_14', 'PA_16']:
-        expect(ui.profile_cell_button(page, label)).to_have_class(re.compile('btn-primary'))
+        ui.expect_cell_marked(page, label)
     for label in ['PA_11', 'PA_13', 'LDN_5']:
-        expect(ui.profile_cell_button(page, label)).to_have_class(re.compile('btn-light'))
+        ui.expect_cell_marked(page, label, False)
     expect(ui.profile_cell_icon(page, 'PA_10')).to_have_attribute('src', '/img/invader-logo-white.png')
+    expect(ui.profile_cell_icon(page, 'PA_10')).to_have_attribute('alt', 'Bon état')  # the alt is the state label
+    expect(ui.profile_cell_icon(page, 'PA_12')).to_have_attribute('alt', 'Introuvable')
     expect(ui.profile_cell_icon(page, 'PA_11')).to_have_attribute('src', '/img/invader-logo.png')
     expect(ui.profile_cell_icon(page, 'PA_12')).to_have_attribute('src', '/img/invader-logo-white-inexistent.png')
     expect(ui.profile_cell_icon(page, 'PA_13')).to_have_attribute('src', '/img/invader-logo-broken.png')
@@ -74,9 +76,9 @@ def test_other_users_profile(login, base_url):
     page = login('alice')
     page.goto(f'{base_url}/user/bob')
     expect(ui.profile_count_text(page)).to_have_text(f'{len(d.BOB_CLAIMED)}/{d.TOTAL} invaders')
-    expect(ui.profile_cell_button(page, 'LDN_5')).to_have_class(re.compile('btn-primary'))
-    expect(ui.profile_cell_button(page, 'PA_12')).to_have_class(re.compile('btn-light'))
-    expect(page.get_by_role('button', name='Modifier le profil')).to_have_count(0)
+    ui.expect_cell_marked(page, 'LDN_5')
+    ui.expect_cell_marked(page, 'PA_12', False)
+    expect(page.get_by_role('link', name='Modifier le profil')).to_have_count(0)
 
 
 def test_unknown_profile_is_a_404(login, base_url):
@@ -104,12 +106,12 @@ def test_profile_mark_and_unmark_from_the_dropdown(login, base_url):
     page.goto(f'{base_url}/user/alice')
     menu = ui.profile_open_menu(page, 'PA_11')
     menu.get_by_text('Marquer', exact=True).click()
-    expect(ui.profile_cell_button(page, 'PA_11')).to_have_class(re.compile('btn-primary'))
+    ui.expect_cell_marked(page, 'PA_11')
     ui.expect_poll(lambda: [u['name'] for u in ui.api_invader(page, 'PA_11')['users']]).to_be(['alice'])
 
     menu = ui.profile_open_menu(page, 'PA_11')
     menu.get_by_text('Marquer', exact=True).click()
-    expect(ui.profile_cell_button(page, 'PA_11')).to_have_class(re.compile('btn-light'))
+    ui.expect_cell_marked(page, 'PA_11', False)
     ui.expect_poll(lambda: ui.api_invader(page, 'PA_11')['users']).to_be([])
 
 
@@ -159,7 +161,7 @@ def test_profile_by_city_table(login, base_url):
 def test_profile_logout(login, base_url):
     page = login('alice')
     page.goto(f'{base_url}/user/alice')
-    page.get_by_role('button', name='Se déconnecter').click()
+    page.get_by_role('link', name='Se déconnecter').click()
     page.wait_for_url(re.compile(r'/login'))
     page.goto(f'{base_url}/map')
     assert '/login' in page.url

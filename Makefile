@@ -1,6 +1,6 @@
 # VaderMap — common tasks. `make help` lists them.
 .DEFAULT_GOAL := help
-E2E_WORKERS ?= 6
+E2E_WORKERS ?= 4
 .PHONY: help install dev run test e2e e2e-serial migrate migration deploy setup-vps status logs ssh
 
 help: ## List the available commands
@@ -18,7 +18,7 @@ run: ## Run with gunicorn, like production
 test: ## Run the test suite
 	uv run pytest -q
 
-e2e: ## Run the Playwright e2e tests in parallel (E2E_WORKERS=n, default 6; needs: uv run playwright install chromium)
+e2e: ## Run the Playwright e2e tests in parallel (E2E_WORKERS=n, default 4: more oversubscribes the CPU with software WebGL; needs: uv run playwright install chromium)
 	uv run pytest -m e2e -q -n $(E2E_WORKERS) tests/e2e
 
 e2e-serial: ## Run the e2e tests in one process (debugging)

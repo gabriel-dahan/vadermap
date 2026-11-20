@@ -19,7 +19,7 @@
     background: var(--vm-surface-2);
     color: var(--vm-text) !important;
 }
-.au-logo .vm-invader-glyph { width: 34px; height: 34px; }
+.au-logo .vm-logo { width: 34px; height: 34px; }
 .au-title { font-size: 22px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
 .au-sub { text-align: center; color: var(--vm-text-muted); font-size: 14px; }
 

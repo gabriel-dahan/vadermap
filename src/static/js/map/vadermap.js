@@ -9,7 +9,8 @@ import * as C from './config.js';
 import { AddGesture } from './gestures.js';
 import { circleRing, ringBounds } from './geo.js';
 import {
-    BUILDINGS_3D_LAYER, CLUSTER_IMAGE_EXPR, CLUSTER_IMAGE_PREFIX, TERRAIN_SOURCE_ID, buildStyle, clusterImage, terrainSource,
+    BUILDINGS_3D_LAYER, CLUSTER_IMAGE_EXPR, CLUSTER_IMAGE_PREFIX, STOP_IMAGE_PREFIX, TERRAIN_SOURCE_ID, buildStyle, clusterImage,
+    stopImage, terrainSource,
 } from './styles.js';
 
 const INVADERS_SOURCE = 'invaders';
@@ -92,8 +93,13 @@ export class VaderMap {
         this._baseStyle = null;
         this._3d = false;
         this._styleToken = 0;
-        this._listeners = { position: new Set(), style: new Set(), '3d': new Set(), filters: new Set() };
+        this._listeners = { position: new Set(), style: new Set(), '3d': new Set(), filters: new Set(), data: new Set() };
         this._images = new Map(); // 'CITY_ID' -> image URL (popup images, fetched once)
+        this._overlays = [];      // extra sources/layers that must survive style switches (route, street photos)
+        this._clickHandlers = []; // (event, {hadPopup}) => boolean: handle a click on empty map
+        /** Providers of extra actions in the invader popup: (invader) => HTMLElement | null (routing.js). */
+        this.popupActions = [];
+        this._dock = 0;           // px of the map covered by the docked side panel (see setDock)
 
         this.centerBtn = document.getElementById('center-to-pos');
         this.centerBtnContainer = document.getElementById('center-to-pos-container');
@@ -143,12 +149,19 @@ export class VaderMap {
         this.map.on('style.load', () => this._registerImages());
         // Cluster badges are generated on demand, per count (and regenerated after a style switch).
         this.map.on('styleimagemissing', e => {
-            const img = clusterImage(e.id, this._baseStyle, window.devicePixelRatio || 1, CLUSTER_COUNT_FONT);
+            const ratio = window.devicePixelRatio || 1;
+            const img = clusterImage(e.id, this._baseStyle, ratio, CLUSTER_COUNT_FONT)
+                ?? stopImage(e.id, ratio, CLUSTER_COUNT_FONT);
             if (img && !this.map.hasImage(e.id)) this.map.addImage(e.id, img.data, { pixelRatio: img.pixelRatio });
         });
         this.map.on('resize', () => this._syncTerrain());
         this._watchPixelRatio();
-        await new Promise(resolve => this.map.once('load', resolve));
+        // 'load' is fired from the render loop only: when everything is loaded but no frame follows (e.g. every tile
+        // request failed), nudge a repaint so that init never hangs.
+        await new Promise(resolve => {
+            const nudge = setInterval(() => { if (this.map.loaded()) this.map.triggerRepaint(); }, 250);
+            this.map.once('load', () => { clearInterval(nudge); resolve(); });
+        });
         this._registerImages();
         this._collapseAttribution();
 
@@ -179,7 +192,7 @@ export class VaderMap {
         }
         // cluster badges: dropped, regenerated at the new ratio by 'styleimagemissing'
         for (const id of this.map.listImages()) {
-            if (id.startsWith(CLUSTER_IMAGE_PREFIX)) this.map.removeImage(id);
+            if (id.startsWith(CLUSTER_IMAGE_PREFIX) || id.startsWith(STOP_IMAGE_PREFIX)) this.map.removeImage(id);
         }
     }
 
@@ -262,8 +275,9 @@ export class VaderMap {
         }
         this._syncTerrain();
         if (changed) this._emit('3d', enabled);
-        const moved = new Promise(resolve => this.map.once('moveend', resolve));
         this.map.easeTo({ pitch: enabled ? C.PITCH_3D : 0, bearing: this.map.getBearing() });
+        // listen after easeTo: it synchronously ends any running animation, whose 'moveend' must not count
+        const moved = new Promise(resolve => this.map.once('moveend', resolve));
         await Promise.race([moved, new Promise(resolve => setTimeout(resolve, 2000))]);
     }
 
@@ -312,8 +326,24 @@ export class VaderMap {
     /** callback({lat, lng, accuracy, heading}) on every geolocation fix (heading: degrees or null). Returns an unsubscribe function. */
     onPositionChange(callback) { return this._on('position', callback); }
 
+    /**
+     * Registers an overlay that lives in the style (so it is rebuilt on every base-style switch):
+     * `sources()` -> {id: source}, `layers(slot)` -> layer defs for 'underlay' | 'route' | 'selection' | 'top'.
+     * Must be called before init().
+     */
+    registerOverlay(overlay) { this._overlays.push(overlay); }
+
+    /** Adds a handler for clicks on the empty map; return true to stop the default (closing the popup is done before). */
+    addClickHandler(handler) { this._clickHandlers.push(handler); }
+
+    /** callback() after every (re-)render of the invaders (data reloaded, filters changed). */
+    onDataChange(callback) { return this._on('data', callback); }
+
+    _overlayLayers(slot) { return this._overlays.flatMap(o => o.layers?.(slot) ?? []); }
+
     _sourceDefs() {
         return {
+            ...Object.assign({}, ...this._overlays.map(o => o.sources?.() ?? {})),
             [POSITION_SOURCE]: { type: 'geojson', data: this._positionData },
             [INVADERS_SOURCE]: {
                 type: 'geojson',
@@ -335,6 +365,7 @@ export class VaderMap {
         const upright = { 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport' };
         const unclustered = ['!', ['has', 'point_count']];
         return [
+            ...this._overlayLayers('underlay'),
             {
                 id: LAYERS.accuracyFill, type: 'fill', source: POSITION_SOURCE,
                 filter: ['==', ['geometry-type'], 'Polygon'],
@@ -345,6 +376,7 @@ export class VaderMap {
                 filter: ['==', ['geometry-type'], 'Polygon'],
                 paint: { 'line-color': NEON.accent, 'line-width': 2, 'line-opacity': 0.85 },
             },
+            ...this._overlayLayers('route'),
             {
                 id: LAYERS.pointer, type: 'symbol', source: POSITION_SOURCE,
                 filter: ['==', ['geometry-type'], 'Point'],
@@ -364,6 +396,7 @@ export class VaderMap {
                     'circle-pitch-alignment': 'viewport',
                 },
             },
+            ...this._overlayLayers('selection'),
             {
                 id: LAYERS.invaders, type: 'symbol', source: INVADERS_SOURCE,
                 filter: unclustered,
@@ -381,6 +414,7 @@ export class VaderMap {
                     ...upright,
                 },
             },
+            ...this._overlayLayers('top'),
         ];
     }
 
@@ -408,7 +442,9 @@ export class VaderMap {
         if (this.addGesture?.isSuppressed()) return;
         const [hit] = this.map.queryRenderedFeatures(e.point, { layers: [LAYERS.invaders, LAYERS.clusters] });
         if (!hit) {
+            const hadPopup = Boolean(this._popup);
             this.closePopup();
+            for (const handler of this._clickHandlers) if (handler(e, { hadPopup })) break;
         } else if (hit.layer.id === LAYERS.clusters) {
             this._expandCluster(hit);
         } else {
@@ -491,6 +527,7 @@ export class VaderMap {
         this.map.getSource(INVADERS_SOURCE).setData(this._invadersData);
         this._updateCount();
         this._syncPopup();
+        this._emit('data');
     }
 
     _updateCount() {
@@ -568,7 +605,8 @@ export class VaderMap {
         infoBtn.append('Informations');
         infoBtn.onclick = () => openInvaderSheet(this.ctx, invader);
 
-        root.append(frame, head, badges, infoBtn);
+        const extras = this.popupActions.map(provide => provide(invader)).filter(Boolean);
+        root.append(frame, head, badges, infoBtn, ...extras);
         this._fillPopupImage(invader, img);
         return root;
     }
@@ -622,6 +660,15 @@ export class VaderMap {
             left: margin,
             right: (controls && controls.width ? w - controls.left : 0) + margin,
         };
+        // floating panels of the extras: the route tray and the street-photo viewer (bottom sheets on phones,
+        // left-hand panels on desktop)
+        for (const id of ['route-tray', 'streetview']) {
+            const el = document.getElementById(id);
+            const r = el && !el.hidden ? el.getBoundingClientRect() : null;
+            if (!r || !r.width) continue;
+            if (r.width > w * 0.6) pad.bottom = Math.max(pad.bottom, h - r.top + margin);
+            else pad.left = Math.max(pad.left, r.right + margin);
+        }
         // never leave less than half of the map
         const clamp = (a, b, size) => {
             const over = a + b - size / 2;
@@ -632,10 +679,34 @@ export class VaderMap {
         return pad;
     }
 
+    /**
+     * Width (px) of the right-hand side panel docked over the map (0 when none). The camera padding follows, so
+     * centring, flyTo and popups use the part of the map that is still visible. Animated unless reduced motion.
+     */
+    setDock(px) {
+        px = Math.max(0, Math.round(px));
+        if (px === this._dock) return;
+        this._dock = px;
+        if (!this.map) return;
+        const padding = { ...this.map.getPadding(), right: px };
+        if (prefersReducedMotion()) this.map.setPadding(padding);
+        else this.map.easeTo({ padding, duration: 250 });
+    }
+
+    /** Re-checks that the open popup is clear of the floating UI (after a panel opened or changed size). */
+    nudgePopup() {
+        const entry = this._popup;
+        if (entry) requestAnimationFrame(() => { if (this._popup === entry) this._keepPopupInView(entry); });
+    }
+
     /** Pans the map so the open popup is not hidden under the top bar, the bottom bar or the control column. */
     _keepPopupInView(entry) {
         const el = entry.popup.getElement();
         if (!el) return;
+        if (this.map.isMoving()) { // a pan now would cancel the running camera animation (e.g. the 2D/3D pitch)
+            this.map.once('moveend', () => this.nudgePopup());
+            return;
+        }
         const r = el.getBoundingClientRect();
         const pad = this.overlayPadding(8);
         const { innerWidth: w, innerHeight: h } = window;

@@ -184,3 +184,49 @@ export function clusterImage(id, baseStyle, ratio, font) {
     g.fillText(label, total / 2, total / 2 + 0.5);
     return { data: g.getImageData(0, 0, px, px), pixelRatio: ratio };
 }
+
+// ---------------------------------------------------------------------------------------------- route stop badges
+// Numbered stops of the walking route: a round violet badge with the number in the display font, generated on
+// demand through 'styleimagemissing' like the cluster badges (vm-stop-<n>).
+
+export const STOP_IMAGE_PREFIX = 'vm-stop-';
+const STOP_IMAGE_RE = /^vm-stop-(\d{1,2})$/;
+
+/** Draws the badge for an image id (vm-stop-<n>), or returns null for another id. */
+export function stopImage(id, ratio, font) {
+    const m = STOP_IMAGE_RE.exec(id);
+    if (!m) return null;
+    const label = m[1];
+    const size = 24, margin = 6, total = size + 2 * margin;
+    const px = Math.round(total * ratio);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = px;
+    const g = canvas.getContext('2d');
+    g.scale(ratio, ratio);
+    const c = total / 2;
+    g.save();
+    g.shadowColor = 'rgba(20, 8, 60, 0.55)';
+    g.shadowBlur = 5;
+    g.shadowOffsetY = 1.5;
+    g.beginPath();
+    g.arc(c, c, size / 2, 0, Math.PI * 2);
+    g.fillStyle = '#6a45f0';
+    g.fill();
+    g.restore();
+    const grad = g.createLinearGradient(0, margin, 0, margin + size);
+    grad.addColorStop(0, '#9476ff');
+    grad.addColorStop(1, '#6a45f0');
+    g.beginPath();
+    g.arc(c, c, size / 2, 0, Math.PI * 2);
+    g.fillStyle = grad;
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = '#ffffff';
+    g.stroke();
+    g.font = `700 ${label.length > 1 ? 11 : 13}px ${font}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#ffffff';
+    g.fillText(label, c, c + 0.5);
+    return { data: g.getImageData(0, 0, px, px), pixelRatio: ratio };
+}

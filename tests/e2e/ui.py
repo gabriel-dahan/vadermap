@@ -33,7 +33,16 @@ TILE_URL_RE = re.compile(
 
 # Remote static resources (map style, TileJSON, sprites, glyphs, CDN scripts/styles) that the e2e context
 # fetches once per session and then serves from memory (see conftest.context): faster and polite.
-CACHED_URL_RE = re.compile(r'^https://(?:tiles\.openfreemap\.org|cdn\.jsdelivr\.net)/')
+CACHED_URL_RE = re.compile(r'^https://(?:tiles\.openfreemap\.org|cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)/')
+
+
+# External services the app can call (geocoding, street photos + their viewer bundle, satellite imagery, the
+# invader database): never reached from the tests.
+EXTERNAL_URL_RE = re.compile(
+    r'^https://(?:photon\.komoot\.io|api\.panoramax\.xyz|explore\.panoramax\.fr|invader-spotter\.art'
+    r'|[^/]*arcgisonline\.com|valhalla1\.openstreetmap\.de)/'
+    r'|^https://cdn\.jsdelivr\.net/npm/@panoramax/'
+)
 
 
 def grant_geolocation(context, lat, lng, accuracy=50):
@@ -522,8 +531,18 @@ def drag_map(page, dx=120, dy=0):
 # Home / profile / stats
 # --------------------------------------------------------------------------------------------------------
 
-def home_user_buttons(page):
-    return page.locator('.list-group-item button')
+def home_user_links(page):
+    """The collaborators list of the home page (accessible text: initial + name + privilege star)."""
+    return page.locator('.hm-users a.hm-user')
+
+
+def expect_cell_marked(page, label, marked=True):
+    pattern = re.compile(r'(^|\s)is-marked(\s|$)')
+    button = profile_cell_button(page, label)
+    if marked:
+        expect(button).to_have_class(pattern)
+    else:
+        expect(button).not_to_have_class(pattern)
 
 
 def profile_cells(page):
@@ -592,3 +611,35 @@ def theme_switch(page):
 
 def html_theme(page):
     return page.locator('html').get_attribute('data-bs-theme')
+
+
+# --------------------------------------------------------------------------------------------------------
+# Walking route (#route-tray) and street photos (#streetview)
+# --------------------------------------------------------------------------------------------------------
+
+def popup_route_button(page):
+    """The "Ajouter à l'itinéraire" / "Retirer de l'itinéraire" button of the popup."""
+    return popup(page).locator('button.vm-popup-route')
+
+
+def route_tray(page):
+    return page.locator('#route-tray')
+
+
+def route_stops(page):
+    """The tray rows, in order (the "Ma position" row is not an invader and is excluded)."""
+    return page.locator('#route-list li.vm-tray-stop[data-invader-id]')
+
+
+def route_line_data(page):
+    """The GeoJSON currently held by the map's `route` source (what the route-line layer draws)."""
+    return page.evaluate("window.vaderMap.map.getSource('route').serialize().data")
+
+
+def streetview_panel(page):
+    return page.locator('#streetview')
+
+
+def layers_menu_photos(page):
+    """The "Photos de rue" switch of the layers menu."""
+    return page.locator('#map-layers-menu .map-ctrl-menu-photos')

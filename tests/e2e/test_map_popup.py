@@ -89,6 +89,7 @@ def test_rename_lil_zero_special_case(alice_map):
     ui.open_popup(alice_map, *d.pos('None_None'))
     ui.rename(alice_map, 'LIL', 0)
     ui.expect_poll(lambda: ui.api_invader(alice_map, 'LIL_0') is not None).to_be(True)
+    ui.expect_poll(lambda: ui.invader_named(alice_map, 'LIL_0') is not None).to_be(True)  # the map reloaded its data
     ui.open_popup(alice_map, *d.pos('None_None'))
     assert ui.popup_name(alice_map) == 'LIL_0'
 

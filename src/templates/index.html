@@ -9,7 +9,7 @@
 
 {% block content %}
     <section class="hm-hero" aria-labelledby="hm-title">
-        <span class="vm-invader-glyph hm-glyph" aria-hidden="true"></span>
+        <img class="vm-logo hm-glyph" src="{{ url_for('static', filename='img/invader-logo-white.png') }}" alt="" aria-hidden="true">
         <h1 class="hm-title vm-mono" id="hm-title">VaderMap</h1>
         <p class="hm-tagline">La carte collaborative des mosaïques Space Invaders.</p>
         <a class="vm-btn vm-btn-primary hm-cta vm-focusable" href="{{ url_for('map') }}">

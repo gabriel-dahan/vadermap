@@ -59,5 +59,5 @@ def test_follow_mode_tracks_the_position_until_the_user_drags(context, map_page)
     moved = ui.get_view(page)
     context.set_geolocation({'latitude': HERE[0], 'longitude': HERE[1], 'accuracy': 50})
     ui.expect_poll(lambda: round(ui.user_position(page)['lat'], 4)).to_be(HERE[0])
-    page.wait_for_timeout(600)
+    ui.settle(page)  # the position update has been handled: a still-active follow mode would have moved the view
     assert ui.get_view(page)['lat'] == pytest.approx(moved['lat'], abs=1e-4)

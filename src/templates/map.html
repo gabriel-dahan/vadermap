@@ -16,7 +16,7 @@
     <!-- TOP BAR: logo -> home, search, user -> profile, score (mine/total) -->
     <header id="map-topbar" class="vm-topbar vm-glass">
         <a class="vm-brand vm-focusable" href="{{ url_for('home') }}" title="Accueil">
-            <span class="vm-brand-logo" aria-hidden="true"><span class="vm-invader-glyph"></span></span>
+            <span class="vm-brand-logo" aria-hidden="true"><img class="vm-logo" src="{{ url_for('static', filename='img/invader-logo-white.png') }}" alt="" aria-hidden="true"></span>
             <span class="vm-brand-name vm-mono">VaderMap</span>
         </a>
 
@@ -61,6 +61,52 @@
             <div id="center-to-pos-tip" class="vm-tip vm-locate-tip" role="tooltip" hidden>Localisation impossible.</div>
         </div>
     </div>
+
+    <!-- ROUTE TRAY (js/map/routing.js): above the bottom bar on phones, small panel at the bottom left on desktop -->
+    <section id="route-tray" class="vm-tray vm-glass" aria-label="Itinéraire à pied" hidden>
+        <header class="vm-tray-head">
+            <button type="button" id="route-collapse" class="vm-tray-title vm-focusable" aria-expanded="true" aria-controls="route-body" title="Réduire ou déplier la liste">
+                <svg class="vm-tray-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h6"/></svg>
+                <span class="vm-tray-name">Itinéraire</span>
+                <span id="route-count" class="vm-tray-count vm-display" title="Points de l'itinéraire">0/10</span>
+                <svg class="vm-tray-chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"/></svg>
+            </button>
+            <p id="route-summary" class="vm-tray-summary" role="status" hidden><strong id="route-distance" class="vm-mono"></strong><span aria-hidden="true">·</span><span id="route-duration" class="vm-mono"></span></p>
+            <button type="button" id="route-close" class="vm-btn vm-btn-ghost vm-btn-icon" aria-label="Fermer l'itinéraire" title="Fermer"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </header>
+        <div id="route-body" class="vm-tray-body">
+            <p id="route-hint" class="vm-tray-hint">Ajoutez des invaders depuis leur fiche ou leur popup.</p>
+            <ol id="route-list" class="vm-tray-list" aria-label="Étapes"></ol>
+            <div id="route-options" class="vm-tray-options">
+                <button type="button" id="route-from-me" class="vm-chip vm-tone-accent" aria-pressed="false" hidden><span class="vm-chip-icon is-svg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg></span>Partir de ma position</button>
+                <button type="button" id="route-optimize" class="vm-chip vm-tone-primary" aria-pressed="false"><span class="vm-chip-icon is-svg" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"><path d="M3 8.5l3 3 7-7"/></svg></span>Optimiser l'ordre</button>
+            </div>
+            <p id="route-note" class="vm-tray-note" hidden>Le premier et le dernier point restent fixes.</p>
+        </div>
+        <footer class="vm-tray-actions">
+            <button type="button" id="route-compute" class="vm-btn vm-btn-primary" disabled><span class="vm-route-compute-label">Calculer</span></button>
+            <button type="button" id="route-clear" class="vm-btn" disabled>Effacer</button>
+        </footer>
+    </section>
+
+    <!-- STREET PHOTO VIEWER (js/map/streetview.js, Panoramax): bottom sheet on phones, left panel on desktop -->
+    <aside id="streetview" class="vm-sv vm-glass" role="dialog" aria-label="Photo de rue" hidden>
+        <div id="streetview-grab" class="vm-sv-grab" aria-hidden="true"><span></span></div>
+        <header id="streetview-head" class="vm-sv-head">
+            <div class="vm-sv-title">
+                <strong>Photo de rue</strong>
+                <span id="streetview-meta" class="vm-sv-meta"></span>
+            </div>
+            <a id="streetview-link" class="vm-btn vm-btn-ghost vm-sv-open" href="https://explore.panoramax.fr/" target="_blank" rel="noopener noreferrer" title="Ouvrir dans Panoramax">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+                <span class="vm-sv-open-label">Ouvrir dans Panoramax</span>
+            </a>
+            <button type="button" id="streetview-close" class="vm-btn vm-btn-ghost vm-btn-icon" aria-label="Fermer la photo" title="Fermer"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </header>
+        <div id="streetview-stage" class="vm-sv-stage">
+            <p id="streetview-status" class="vm-sv-status" role="status">Chargement de la photo…</p>
+        </div>
+    </aside>
 {% endblock %}
 
 {% block scripts %}

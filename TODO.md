@@ -48,9 +48,9 @@ removed (only used by the filter select). Bootstrap 5.3 stays, re-themed through
 - [x] **Phase 0 — Safety net:** Playwright e2e tests (`tests/e2e/`, marker `e2e`, `make e2e`, excluded from `make test`/deploy) covering the checklist, green on the current Leaflet site. Map interactions go through a `window.vaderMapTest` hook that every engine implements.
 - [x] **Phase 1 — Engine swap:** MapLibre + OpenFreeMap, current UI kept, `mapping.js` split into modules, long-press/right-click to add. Shippable alone.
 - [x] **Phase 2 — 3D & navigation:** rotate/pitch, compass/reset-north, 2D/3D toggle, 3D buildings, terrain, globe at low zoom, Plan/Sombre/Satellite switcher, style follows theme, compass follow mode (iOS permission on tap). Invaders stay upright when pitched.
-- [ ] **Phase 3 — Map redesign:** design tokens (`theme.css` → `--bs-*`), new top bar (logo, user, count, search), right control column, filter chips, new popup, fiche as side panel (desktop) / bottom sheet (mobile), stack-based dialog manager, toasts instead of `alert()`.
+- [x] **Phase 3 — Map redesign:** design tokens (`theme.css` → `--bs-*`), new top bar (logo, user, count, search), right control column, filter chips, new popup, fiche as side panel (desktop) / bottom sheet (mobile), stack-based dialog manager, toasts instead of `alert()`.
 - [x] **Phase 4 — Site-wide restyle:** home, profile, stats (Plotly themed), login/signup/settings, patch note; remove jQuery + bootstrap-select.
-- [ ] **Phase 5 — Extras:** walking routes (`/api/route` + Valhalla), Panoramax street-level photos.
+- [x] **Phase 5 — Extras:** walking routes (`/api/route` + Valhalla), Panoramax street-level photos.
 
 ## Bugs to fix along the way
 
@@ -69,10 +69,10 @@ Phase 0 + 1 done: Leaflet removed, MapLibre GL JS 5.24.0 + OpenFreeMap Liberty, 
 Also fixed in Phase 1: stale top-bar count, orphaned popups after rename/delete, nested "Valider" + modal fade races,
 `/api/map/?` URL, stats logs escaping.
 
-- [ ] Speed up e2e (~4m40s): pytest-xdist per-worker server/DB, login once via `storage_state`, drop fixed `wait_for_timeout`s
+- [x] Speed up e2e: pytest-xdist (`make e2e`, 4 workers, own DB + server each), login once per worker via `storage_state`, no fixed sleeps; `make e2e-serial` for debugging
 - [x] Compact attribution collapsed on small screens (Phase 3)
 - [x] Re-register invader images on style switch and devicePixelRatio change (Phase 2)
-- [ ] Phase 3: Cancel/Retour clicked during a modal fade-in is ignored by Bootstrap (Valider is handled)
+- [x] Bootstrap modal fade races gone (native `<dialog>` engine)
 - [ ] Decide: test hook `window.vaderMapTest` is shipped in production (harmless, could be gated)
 - [ ] Decide: any user sees "Supprimer" on an invader nobody has claimed (current behaviour kept)
 - [ ] Decide: add dialog rejects an empty id instead of creating an unnamed invader (current behaviour kept)
@@ -89,14 +89,28 @@ Phase 5 backend done: `POST /api/route` (`src/routing.py`, Valhalla FOSSGIS pede
 Phase 3 (2026-11-20): overlay done — `theme.css` design system (tones, buttons, chips, badges, menus),
 `base.css` (Inter body, no global `user-select: none`), compact top bar + score, `map/search.js` (invader IDs + Photon),
 `map/filters.js` (chips, jQuery gone from the map), restyled controls (layers menu with previews, 3D switch),
-popup card, stepped-corner clusters. Dialogs: being redone (first attempt rejected by the owner).
+popup card, stepped-corner clusters. Dialogs redone: native `<dialog>` stack (`ui/modals.js`), fiche docked right on desktop (non-modal, `html[data-vm-panel]`),
+bottom sheets on mobile (swipe down, keyboard-aware), state cards, inline field errors, toasts.
 Phase 4 done: shared page shell (`pages.css`, `_auth_form.html`), home/profile/stats/auth restyled, jQuery +
 bootstrap-select removed, fake `href` buttons → real links. Logo kept as the original plain invader + "VaderMap" (mono).
 
-- [ ] Final step (solo, nothing else running): e2e speed-up (xdist, `storage_state` login, no fixed sleeps), then fix
+- [x] Final step (solo, nothing else running): e2e speed-up (xdist, `storage_state` login, no fixed sleeps), then fix
       `tests/e2e/ui.py` + page/dialog tests for the new markup, one full `make e2e` + `make test`
 - [ ] Manual check: real Photon results and the phone keyboard with the search panel
-- [ ] `CLUSTER_FONT` in `map/config.js` unused since Phase 3
+- [x] `CLUSTER_FONT` in `map/config.js` unused since Phase 3 (removed)
+
+Phase 5 done (2026-11-20): `map/routing.js` (popup "Ajouter à l'itinéraire", route tray, optimise, start from my
+position, route line + numbered stops, 10-point limit, sessionStorage), `map/streetview.js` (Panoramax coverage
+layer in the layers menu, nearest-photo viewer `@panoramax/web-viewer@5.3.1` lazy-loaded, cone marker, fallback image).
+Map overlay makes room for the docked fiche (`html[data-vm-panel]`, `setDock`).
+
+- [ ] Panoramax viewer chrome stays light in dark mode; coverage tiles heavy in dense Paris at z15+
+- [ ] Route: drag-and-drop reordering (only ↑/↓ today)
+
+Final step done (2026-11-20): `make e2e` runs on 4 xdist workers (`E2E_WORKERS`, ~3.5 min vs ~6.5 min serial),
+`make e2e-serial` kept. External services aborted by default (`ui.EXTERNAL_URL_RE`), CDN assets memory-cached.
+133 e2e + 14 unit green. App fixes found by the suite in `map/vadermap.js`: `load` event that never fired
+(repaint nudge), `set3D()` resolving early, popup nudge cancelling the 2D/3D ease.
 
 ## Risks
 

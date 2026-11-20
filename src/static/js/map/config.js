@@ -34,8 +34,6 @@ export const TERRAIN_MIN_WIDTH = 640;
 export const COMPACT_ATTRIBUTION_MAX_WIDTH = 640;
 export const STORAGE_BASE_STYLE = 'vadermap.baseStyle';
 export const STORAGE_3D = 'vadermap.3d';
-/** Glyphs used by our own text layers (cluster counts); must exist on the style's glyph server. */
-export const CLUSTER_FONT = ['Noto Sans Bold'];
 
 /** MapLibre zoom = Leaflet zoom - LEAFLET_ZOOM_OFFSET (the e2e test hook speaks Leaflet units). */
 export const LEAFLET_ZOOM_OFFSET = 1;
