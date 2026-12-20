@@ -1,5 +1,7 @@
 /* Stats page */
-.st-title { font-size: 24px; line-height: 1.2; }
+.st-title { font-size: 24px; line-height: 1.2; margin: 0; }
+.st-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.st-spotter-btn { min-height: var(--vm-tap); }
 
 .st-card {
     background: var(--vm-surface);

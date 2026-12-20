@@ -11,7 +11,12 @@
 {% endblock %}
 
 {% block content %}
-    <h1 class="st-title vm-display">Statistiques</h1>
+    <div class="st-head">
+        <h1 class="st-title vm-display">Statistiques</h1>
+        {% if current_user.is_authenticated and current_user.privileges == 2 %}
+        <a href="{{ url_for('spotter_check') }}" class="vm-btn vm-btn-sm vm-focusable st-spotter-btn">Vérifier avec Invader Spotter</a>
+        {% endif %}
+    </div>
 
     <section class="st-card" aria-labelledby="st-chart-title">
         <div class="st-card-head">
@@ -130,7 +135,9 @@
         const formatAction = action => {
             const type = action.type;
 
-            const user = action.user ? `<a href="/user/${encodeURIComponent(action.user.name)}" class="st-link"><small>${escapeHtml(action.user.name)}</small></a>` : `<small>${escapeHtml(action.user_name)} (supprimé)</small>`;
+            const user = action.user
+                ? `<a href="/user/${encodeURIComponent(action.user.name)}" class="st-link"><small>${escapeHtml(action.user.name)}</small></a>`
+                : (action.user_name === 'Invader Spotter' ? `<small>Invader Spotter</small>` : `<small>${escapeHtml(action.user_name)} (supprimé)</small>`);
 
             const oldData = action.old_data;
             const newData = action.new_data;

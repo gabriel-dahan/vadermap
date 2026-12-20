@@ -166,3 +166,73 @@ def test_route_validation_and_auth(login, client):
     assert client.post('/api/route', json={'points': ok[:1]}).status_code == 400
     assert client.post('/api/route', json={'points': ok * 6}).status_code == 400  # 12 points
     assert client.post('/api/route', json={'points': [[91, 2.35], [48.86, 2.36]]}).status_code == 400
+
+
+SPOTTER_PAGE = """
+<b>LIL_00 [50 pts]</b><br/>Date de pose : 11/01/1999<br/>Dernier &eacute;tat connu : <img src='nav/spot_invader_degraded.png' class='banniere' width=25> Un peu d&eacute;grad&eacute;<br/>Date et source : octobre 2017 (report)<br/></font>
+<b>LIL_02 [10 pts]</b><br/>Dernier &eacute;tat connu : <img src='nav/spot_invader_destroyed.png'> D&eacute;truit !<br/>Date et source : mai 2025<br/></font>
+<b>LIL_03 [10 pts]</b><br/>Dernier &eacute;tat connu : <img src='nav/spot_invader_neutre.png'> Non visible<br/></font>
+<a href='javascript:changepage(2)'>2</a> <a href='javascript:changepage(3)'>3</a>
+"""
+
+
+def test_spotter_parsing_and_numbers():
+    from src import spotter
+
+    entries, pages = spotter.parse_listing(SPOTTER_PAGE)
+    assert pages == 3
+    assert [(e['full_id'], e['state']) for e in entries] == [('LIL_0', 3), ('LIL_2', 2), ('LIL_3', None)]
+    assert entries[0]['label'] == 'Un peu dégradé' and entries[0]['source'] == 'octobre 2017 (report)'
+    assert [spotter.state_from_label(l) for l in ('OK', 'Dégradé', 'Très dégradé', 'Inconnu')] == [0, 3, 2, None]
+
+    assert spotter.compress_numbers([7, 1, 3, 2, 2]) == ['1-3', '7']
+    chunks = spotter.numero_chunks(list(range(1, 2000, 2)))
+    assert len(chunks) > 1 and all(len(c) <= 255 and spotter.is_valid_query('PA', c) for c in chunks)
+    assert not spotter.is_valid_query('PA', '1;x') and not spotter.is_valid_query('pa<', '1')
+
+
+def test_spotter_check_is_admin_only_and_applies(login, client, app, monkeypatch):
+    from src import spotter
+
+    with app.app_context():
+        lil = Invader(lat=50.61, lng=3.01, city='LIL', inv_id=0, state=0)
+        unknown = Invader(lat=50.62, lng=3.02, city='ZZZ', inv_id=4)
+        db.session.add_all([lil, unknown])
+        db.session.commit()
+        lil_id = lil.id
+
+    login('bob')
+    for method, path in [('get', '/api/spotter/plan'), ('post', '/api/spotter/check'), ('post', '/api/spotter/apply')]:
+        assert getattr(client, method)(path, json={}).status_code == 403, path
+    assert client.get('/spotter').status_code == 403
+    client.get('/logout')
+
+    login('alice')
+    assert client.get('/spotter').status_code == 200
+    plan = client.get('/api/spotter/plan').get_json()
+    assert {'city': 'LIL', 'city_name': 'Lille', 'numero': '0'} in plan['tasks']
+    assert 'ZZZ_4' in [i['full_id'] for i in plan['unknown_city']]
+    assert 'LIL_0' in [i['full_id'] for i in plan['invaders']]
+
+    calls = []
+    def fake_post(url, data, headers, timeout):
+        calls.append(data)
+        class R:
+            status_code = 200
+            content = SPOTTER_PAGE.encode()
+        return R()
+    monkeypatch.setattr(spotter.requests, 'post', fake_post)
+    page = client.post('/api/spotter/check', json={'city': 'LIL', 'numero': '0', 'page': 2}).get_json()
+    assert page['pages'] == 3 and page['entries'][0]['state'] == 3
+    assert calls[-1]['LIL'] == 'on' and calls[-1]['page'] == '2'
+    client.post('/api/spotter/check', json={'city': 'PA', 'numero': '1-3', 'page': 1})
+    assert 'PA' not in calls[-1] and calls[-1]['PA01'] == 'on'
+    assert client.post('/api/spotter/check', json={'city': 'LIL', 'numero': 'DROP', 'page': 1}).status_code == 400
+
+    assert client.post('/api/spotter/apply', json={'changes': [{'id': lil_id, 'state': 9}]}).status_code == 400
+    r = client.post('/api/spotter/apply', json={'changes': [{'id': lil_id, 'state': 3}, {'id': lil_id, 'state': 3}]})
+    assert r.get_json() == {'updated': [lil_id]}
+    with app.app_context():
+        assert db.session.get(Invader, lil_id).state == 3
+        action = db.session.scalars(db.select(Action).where(Action.invader_id == lil_id)).one()
+        assert (action.kind, action.user_name, action.user_id, action.old_data, action.new_data) == (3, 'Invader Spotter', None, '0', '3')

@@ -26,7 +26,7 @@ from src.models import User  # noqa: E402
 def app():
     flask_app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
     # Never hit invader-spotter.art from the tests.
-    scraper.cities = {'PA': {'name': 'Paris', 'invaders': 1500}, 'LDN': {'name': 'London', 'invaders': 150}}
+    scraper.cities = {'PA': {'name': 'Paris', 'invaders': 1500}, 'LDN': {'name': 'London', 'invaders': 150}, 'LIL': {'name': 'Lille', 'invaders': 6}}
     scraper.soup = object()
     scraper._loaded_at = float('inf')
 

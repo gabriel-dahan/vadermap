@@ -1,0 +1,297 @@
+{% extends 'base.html' %}
+
+{% block title %}VaderSpotter{% endblock %}
+
+{% block head %}
+    {{ super() }}
+    <link rel="stylesheet" href="{{ url_for('static', filename='spotter.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="sp-page">
+    <h1 class="sp-title vm-display">VaderSpotter</h1>
+
+    <section class="sp-card" aria-labelledby="sp-intro-title">
+        <h2 class="sp-card-title" id="sp-intro-title">Vérifier avec Invader Spotter</h2>
+        <p class="sp-intro">Compare l'état des invaders de VaderMap avec celui d'<strong>Invader Spotter</strong>. L'état d'Invader Spotter est prioritaire : vous pouvez l'appliquer à VaderMap.</p>
+        <ul class="sp-map" aria-label="Correspondance des états">
+            <li>OK → Bon état</li>
+            <li>Un peu dégradé / Dégradé → Abîmé</li>
+            <li>Très dégradé / Détruit → Détruit</li>
+            <li>Non visible / Inconnu → non comparé</li>
+        </ul>
+        <div class="sp-actions">
+            <button type="button" class="vm-btn vm-btn-primary vm-focusable sp-big" id="sp-start">Lancer la vérification</button>
+            <button type="button" class="vm-btn vm-focusable sp-big" id="sp-cancel" hidden>Annuler</button>
+        </div>
+        <div class="sp-progress" id="sp-progress" hidden aria-live="polite">
+            <div class="sp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="sp-bar"><span id="sp-bar-fill"></span></div>
+            <div class="sp-status" id="sp-status"></div>
+            <div class="sp-sub" id="sp-count"></div>
+        </div>
+        <div class="sp-error" id="sp-error" role="alert" hidden></div>
+    </section>
+
+    <div id="sp-results" hidden>
+        <div class="sp-chips" id="sp-chips" style="margin-bottom:16px"></div>
+
+        <section class="sp-card" aria-labelledby="sp-diff-title" style="margin-bottom:16px">
+            <h2 class="sp-card-title" id="sp-diff-title">Différences</h2>
+            <div class="sp-ok" id="sp-empty" hidden>Tout est à jour : les états de VaderMap correspondent à ceux d'Invader Spotter.</div>
+            <ul class="sp-list" id="sp-diffs"></ul>
+            <div class="sp-sticky" id="sp-sticky" hidden>
+                <button type="button" class="vm-btn vm-btn-primary vm-focusable sp-big" id="sp-apply-all"></button>
+            </div>
+            <div class="sp-error" id="sp-apply-error" role="alert" hidden></div>
+        </section>
+
+        <div id="sp-failed-box" class="sp-card" hidden style="margin-bottom:16px">
+            <h2 class="sp-card-title">Recherches en échec</h2>
+            <ul class="sp-list" id="sp-failed"></ul>
+            <button type="button" class="vm-btn vm-focusable" id="sp-retry">Réessayer</button>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:12px">
+            <details class="sp-details"><summary><span>Non comparés</span><span class="vm-mono sp-sub" id="sp-n-skipped"></span></summary><ul class="sp-list" id="sp-skipped"></ul></details>
+            <details class="sp-details"><summary><span>Absents d'Invader Spotter</span><span class="vm-mono sp-sub" id="sp-n-absent"></span></summary><ul class="sp-list" id="sp-absent"></ul></details>
+            <details class="sp-details"><summary><span>Villes inconnues</span><span class="vm-mono sp-sub" id="sp-n-unknown"></span></summary><ul class="sp-list" id="sp-unknown"></ul></details>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+    <script type="module">
+        import { escapeHtml, stateLabel } from "{{ url_for('static', filename='js/utils.js') }}";
+
+        const $ = id => document.getElementById(id);
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+        const postJson = async (url, body) => {
+            const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            let data = null;
+            try { data = await res.json(); } catch (e) { /* ignore */ }
+            return { ok: res.ok, status: res.status, data };
+        };
+
+        let plan = null;
+        let cancelled = false;
+        let running = false;
+        let invByKey = new Map();   // "city|inv_id" -> [invaders]
+        let matched = new Set();    // invader ids matched by an entry
+        let diffs = [];             // {inv, entry, done}
+        let skipped = [];           // {inv, entry}
+        let inSync = 0;
+        let failedTasks = [];       // {task, error}
+        let completedTasks = [];    // tasks whose pages were all read
+        let checked = 0;
+        let total = 0;
+
+        const key = (city, id) => `${city}|${id}`;
+        // Whether invader number n is in a search string like "1-3;7".
+        const inNumero = (numero, n) => numero.split(';').some(part => {
+            const [a, b] = part.split('-').map(Number);
+            return b === undefined ? n === a : a <= n && n <= b;
+        });
+        const coveredByCompletedTask = inv =>
+            completedTasks.some(t => t.city === inv.city && inNumero(t.numero, inv.inv_id));
+        const mapLink = inv => `/map?lat=${encodeURIComponent(inv.lat)}&lng=${encodeURIComponent(inv.lng)}`;
+        const idLink = inv => `<a class="sp-id vm-focusable" href="${mapLink(inv)}">${escapeHtml(inv.full_id)}</a>`;
+        const stSpan = s => `<span class="sp-st-${Number(s)}">${escapeHtml(stateLabel(s))}</span>`;
+
+        const showError = (el, msg) => { el.textContent = msg; el.hidden = !msg; };
+
+        const setProgress = (done, totalPages, text) => {
+            const pct = totalPages ? Math.round(done / totalPages * 100) : 0;
+            $('sp-bar-fill').style.width = pct + '%';
+            $('sp-bar').setAttribute('aria-valuenow', pct);
+            $('sp-status').textContent = text;
+            $('sp-count').textContent = `${checked} / ${total} invaders vérifiés`;
+        };
+
+        const fetchPage = async (task, page) => {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                let r;
+                try {
+                    r = await postJson('/api/spotter/check', { city: task.city, numero: task.numero, page });
+                } catch (e) {
+                    r = { ok: false, status: 0, data: { error: 'Erreur réseau' } };
+                }
+                if (r.ok && r.data) return r.data;
+                if (r.status === 502 || r.status === 0) {
+                    if (attempt === 0) { await sleep(2000); if (cancelled) throw new Error('cancelled'); continue; }
+                }
+                throw new Error((r.data && r.data.error) || `Erreur ${r.status}`);
+            }
+        };
+
+        const handleEntries = entries => {
+            for (const e of entries) {
+                const list = invByKey.get(key(e.city, e.inv_id));
+                if (!list) continue;
+                for (const inv of list) {
+                    if (matched.has(inv.id)) continue;
+                    matched.add(inv.id);
+                    checked++;
+                    if (e.state === null || e.state === undefined) skipped.push({ inv, entry: e });
+                    else if (e.state !== inv.state) diffs.push({ inv, entry: e, done: false });
+                    else inSync++;
+                }
+            }
+        };
+
+        const runTasks = async tasks => {
+            let doneTasks = 0;
+            for (const task of tasks) {
+                if (cancelled) break;
+                const name = task.city_name || task.city;
+                setProgress(doneTasks, tasks.length, `${name} — page 1`);
+                try {
+                    let page = 1, pages = 1;
+                    while (page <= pages) {
+                        if (cancelled) break;
+                        const data = await fetchPage(task, page);
+                        pages = data.pages || 1;
+                        handleEntries(data.entries || []);
+                        setProgress(doneTasks + page / pages, tasks.length, `${name} — page ${page}/${pages}`);
+                        page++;
+                    }
+                    if (!cancelled) completedTasks.push(task);
+                } catch (e) {
+                    if (e.message === 'cancelled') break;
+                    failedTasks.push({ task, error: e.message });
+                }
+                doneTasks++;
+            }
+            return doneTasks;
+        };
+
+        const rowHtml = (inv, mainHtml, detail, actionHtml) => `
+            <li class="sp-row">
+                <div class="sp-row-main">
+                    ${idLink(inv)}
+                    <div>${mainHtml}${detail ? `<div class="sp-detail">${detail}</div>` : ''}</div>
+                </div>
+                ${actionHtml || ''}
+            </li>`;
+
+        const render = () => {
+            const absent = plan.invaders.filter(i => !matched.has(i.id) && coveredByCompletedTask(i));
+            const pending = diffs.filter(d => !d.done);
+
+            const chips = [
+                ['À corriger', pending.length, 'var(--vm-state-damaged)', 'var(--vm-state-damaged-ink)'],
+                ['À jour', inSync + diffs.filter(d => d.done).length, 'var(--vm-state-ok)', 'var(--vm-state-ok-ink)'],
+                ['Non comparés', skipped.length, 'var(--vm-state-missing)', 'var(--vm-state-missing-ink)'],
+                ['Absents', absent.length, 'var(--vm-state-destroyed)', 'var(--vm-state-destroyed-ink)'],
+                ['Villes inconnues', plan.unknown_city.length, 'var(--vm-text-muted)', 'var(--vm-text)'],
+                ['Non nommés', plan.unnamed, 'var(--vm-text-muted)', 'var(--vm-text)'],
+            ];
+            $('sp-chips').innerHTML = chips.map(([l, n, t, ti]) =>
+                `<div class="sp-chip" style="--vm-tone:${t};--vm-tone-ink:${ti}"><b>${Number(n)}</b><span>${escapeHtml(l)}</span></div>`).join('');
+
+            $('sp-diffs').innerHTML = diffs.map((d, idx) => {
+                const change = `<div class="sp-change">${stSpan(d.inv.state)}<span class="sp-arrow" aria-label="devient">→</span>${stSpan(d.entry.state)}</div>`;
+                const detail = `Invader Spotter : ${escapeHtml(d.entry.label)}${d.entry.source ? ' — ' + escapeHtml(d.entry.source) : ''}`;
+                const action = d.done
+                    ? `<span class="sp-done-mark">✓ Appliqué</span>`
+                    : `<button type="button" class="vm-btn vm-btn-sm vm-focusable" data-apply="${idx}" style="min-height:var(--vm-tap)">Appliquer</button>`;
+                return rowHtml(d.inv, change, detail, action).replace('class="sp-row"', `class="sp-row${d.done ? ' is-done' : ''}"`);
+            }).join('');
+
+            $('sp-empty').hidden = diffs.length > 0 || failedTasks.length > 0;
+            $('sp-sticky').hidden = pending.length === 0;
+            $('sp-apply-all').textContent = `Tout appliquer (${pending.length})`;
+
+            $('sp-skipped').innerHTML = skipped.map(s => rowHtml(s.inv, `<div class="sp-change">${stSpan(s.inv.state)}</div>`, `Invader Spotter : ${escapeHtml(s.entry.label)}`)).join('');
+            $('sp-absent').innerHTML = absent.map(i => rowHtml(i, `<div class="sp-change">${stSpan(i.state)}</div>`, 'Absent d\'Invader Spotter')).join('');
+            $('sp-unknown').innerHTML = plan.unknown_city.map(i => rowHtml(i, `<div class="sp-change">${stSpan(i.state)}</div>`, `Ville « ${escapeHtml(i.city)} » inconnue d'Invader Spotter`)).join('');
+            $('sp-n-skipped').textContent = skipped.length;
+            $('sp-n-absent').textContent = absent.length;
+            $('sp-n-unknown').textContent = plan.unknown_city.length;
+
+            $('sp-failed-box').hidden = failedTasks.length === 0;
+            $('sp-failed').innerHTML = failedTasks.map(f =>
+                `<li class="sp-row"><div><strong>${escapeHtml(f.task.city_name || f.task.city)}</strong><div class="sp-detail">${escapeHtml(f.task.numero)} — ${escapeHtml(f.error)}</div></div></li>`).join('');
+            $('sp-results').hidden = false;
+        };
+
+        const setRunning = on => {
+            running = on;
+            $('sp-start').disabled = on;
+            $('sp-cancel').hidden = !on;
+            $('sp-progress').hidden = !on && $('sp-progress').hidden;
+        };
+
+        const start = async () => {
+            if (running) return;
+            cancelled = false;
+            showError($('sp-error'), '');
+            showError($('sp-apply-error'), '');
+            $('sp-results').hidden = true;
+            setRunning(true);
+            $('sp-progress').hidden = false;
+            diffs = []; skipped = []; inSync = 0; failedTasks = []; completedTasks = []; matched = new Set(); checked = 0;
+            $('sp-status').textContent = 'Chargement du plan…';
+            try {
+                const res = await fetch('/api/spotter/plan');
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || `Erreur ${res.status}`);
+                plan = data;
+                invByKey = new Map();
+                plan.invaders.forEach(i => {
+                    const k = key(i.city, i.inv_id);
+                    if (!invByKey.has(k)) invByKey.set(k, []);
+                    invByKey.get(k).push(i);
+                });
+                total = plan.invaders.length;
+                await runTasks(plan.tasks);
+                if (cancelled) showError($('sp-error'), 'Vérification annulée : résultats partiels.');
+                render();
+            } catch (e) {
+                showError($('sp-error'), e.message);
+            }
+            $('sp-progress').hidden = true;
+            setRunning(false);
+        };
+
+        const retryFailed = async () => {
+            if (running) return;
+            const tasks = failedTasks.map(f => f.task);
+            failedTasks = [];
+            cancelled = false;
+            setRunning(true);
+            $('sp-progress').hidden = false;
+            await runTasks(tasks);
+            $('sp-progress').hidden = true;
+            setRunning(false);
+            render();
+        };
+
+        const applyChanges = async list => {
+            showError($('sp-apply-error'), '');
+            const btns = document.querySelectorAll('#sp-results button');
+            btns.forEach(b => b.disabled = true);
+            try {
+                const r = await postJson('/api/spotter/apply', { changes: list.map(d => ({ id: d.inv.id, state: d.entry.state })) });
+                if (!r.ok) throw new Error((r.data && r.data.error) || `Erreur ${r.status}`);
+                const updated = new Set(r.data.updated || []);
+                list.forEach(d => { if (updated.has(d.inv.id)) { d.done = true; d.inv.state = d.entry.state; } });
+                if (list.some(d => !d.done)) showError($('sp-apply-error'), 'Certains invaders n\'ont pas pu être mis à jour.');
+            } catch (e) {
+                showError($('sp-apply-error'), e.message);
+            }
+            render();
+            btns.forEach(b => b.disabled = false);
+        };
+
+        $('sp-start').addEventListener('click', start);
+        $('sp-cancel').addEventListener('click', () => { cancelled = true; $('sp-status').textContent = 'Annulation…'; });
+        $('sp-retry').addEventListener('click', retryFailed);
+        $('sp-apply-all').addEventListener('click', () => applyChanges(diffs.filter(d => !d.done)));
+        $('sp-diffs').addEventListener('click', e => {
+            const b = e.target.closest('[data-apply]');
+            if (b) applyChanges([diffs[Number(b.dataset.apply)]]);
+        });
+    </script>
+{% endblock %}

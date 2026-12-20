@@ -467,6 +467,109 @@ def route():
         return jsonify({'error': str(exc)}), 502
     return jsonify(result)
 
+# --- INVADER SPOTTER CHECK (admins only) --- #
+
+from . import spotter
+
+SPOTTER_ACTOR = 'Invader Spotter'  # Action.user_name of the state changes taken from Invader Spotter.
+
+def is_admin() -> bool:
+    return current_user.is_authenticated and current_user.privileges == 2
+
+def admin_api(f):
+    """JSON endpoint reserved to admins (same rule as Flask-Admin: privileges == 2)."""
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        if not is_admin():
+            return jsonify({'error': 'Réservé aux administrateurs.'}), 403
+        return f(*args, **kwargs)
+    return wrapper
+
+@__app__.route('/spotter')
+@login_required
+def spotter_check():
+    if not is_admin():
+        abort(403)
+    return render_template('spotter.html')
+
+@secured_api('/spotter/plan')
+@admin_api
+def spotter_plan():
+    """What to ask Invader Spotter: one task per (city, chunk of numbers) of the named invaders of the map."""
+    spotter_cities = scraper.get_cities()
+    by_city: defaultdict[str, list[Invader]] = defaultdict(list)
+    unnamed = 0
+    for invader in db.session.scalars(select(Invader)):
+        if invader.city and invader.inv_id is not None:
+            by_city[invader.city].append(invader)
+        else:
+            unnamed += 1
+
+    def brief(invader: Invader) -> dict:
+        return {key: value for key, value in invader.as_json_norel().items() if key not in ('comment', 'date')}
+
+    tasks, invaders, unknown_city = [], [], []
+    for city in sorted(by_city):
+        city_invaders = by_city[city]
+        if spotter_cities and city not in spotter_cities:
+            unknown_city.extend(brief(invader) for invader in city_invaders)
+            continue
+        invaders.extend(brief(invader) for invader in city_invaders)
+        for numero in spotter.numero_chunks([invader.inv_id for invader in city_invaders]):
+            tasks.append({
+                'city': city,
+                'city_name': (spotter_cities.get(city) or {}).get('name', city),
+                'numero': numero,
+            })
+
+    return jsonify({
+        'tasks': tasks,
+        'invaders': invaders,
+        'unknown_city': unknown_city,
+        'unnamed': unnamed,
+    })
+
+@secured_api('/spotter/check', methods = ['POST'])
+@admin_api
+def spotter_page():
+    """One result page of Invader Spotter for a task of the plan."""
+    data = _json_body()
+    city, numero, page = data.get('city'), data.get('numero'), data.get('page', 1)
+    if not spotter.is_valid_query(city, numero) or not isinstance(page, int) or not 1 <= page <= 1000:
+        return jsonify({'error': 'city, numero or page is invalid.'}), 400
+    try:
+        return jsonify(spotter.search(city, numero, page))
+    except spotter.SpotterError as exc:
+        return jsonify({'error': str(exc)}), 502
+
+@secured_api('/spotter/apply', methods = ['POST'])
+@admin_api
+def spotter_apply():
+    """Set the given invaders to Invader Spotter's state; each change is logged as coming from Invader Spotter."""
+    changes = _json_body().get('changes')
+    if not isinstance(changes, list) or not all(
+        isinstance(c, dict) and isinstance(c.get('id'), int) and c.get('state') in (0, 1, 2, 3) for c in changes
+    ):
+        return jsonify({'error': 'changes must be a list of {id, state} with state in 0..3.'}), 400
+
+    updated = []
+    for change in changes:
+        invader = db.session.get(Invader, change['id'])
+        if invader is None or invader.state == change['state']:
+            continue
+        db.session.add(Action(
+            kind = 3,
+            user_name = SPOTTER_ACTOR,
+            user_id = None,
+            invader_id = invader.id,
+            old_data = str(invader.state),
+            new_data = str(change['state'])
+        ))
+        invader.state = change['state']
+        updated.append(invader.id)
+    db.session.commit()
+    return jsonify({'updated': updated})
+
 __app__.register_blueprint(api, url_prefix = '/api')
 
 from .models import Invader, User, Action, action_as_text
