@@ -136,6 +136,10 @@ class Route(db.Model):
     def is_member(self, user) -> bool:
         return any(m.user_id == user.id for m in self.members)
 
+    def is_empty_leftover(self, user) -> bool:
+        """ Mine, without any stop and shared with no one: an emptied route or a "Nouvel itinéraire" never filled. """
+        return self.owner_id == user.id and not self.stops and len(self.members) <= 1
+
     def done_for(self, user) -> list['RouteDone']:
         return [d for d in self.done if d.user_id == user.id]
 

@@ -293,7 +293,7 @@ export class RoutePlanner {
             this.result = null;
             this._resultSig = null;
             this._override = null;
-            this.menuOpen = false;
+            if (token) this.menuOpen = false; // cleared (deleted, left, closed): "Mes itinéraires" stays open
         }
         if (!route && reason === 'clear') clearTimeout(this._autoTimer);
         this._viewChanged();
@@ -385,28 +385,48 @@ export class RoutePlanner {
         }
     }
 
-    /** Adds an invader: to the active route, or to a new one (which becomes active). */
+    /**
+     * Adds an invader: to the active route, or to a new one (which becomes active).
+     * Desktop: the tray opens on the list. Phones: the tray is left as it is (closed, or folded while a popup is
+     * open) so several invaders can be added in a row from their popups; a toast confirms each add.
+     */
     async add(id) {
         if (this._creating) await this._creating.catch(() => null);
         if (this.has(id)) return true;
-        this.collapsed = false;
-        this.menuOpen = false;
+        const quiet = window.matchMedia(PHONE_MQ).matches;
+        if (!quiet) {
+            this.collapsed = false;
+            this.menuOpen = false;
+        }
         if (!this.route) {
             this._creating = this.store.create({ invaderIds: [id] });
             const ok = await this._run(() => this._creating);
             this._creating = null;
-            if (ok) this.setOpen(true);
+            if (ok && quiet) this._addedToast(true);
+            else if (ok) this.setOpen(true);
             this.vm.nudgePopup();
             return Boolean(ok);
         }
         if (this.route.stops.length >= ROUTE_MAX_STOPS) {
             toast(`Un itinéraire est limité à ${ROUTE_MAX_STOPS} invaders.`, { variant: 'error' });
-            this.setOpen(true);
+            if (!quiet) this.setOpen(true);
             return false;
         }
-        this.setOpen(true);
-        this.vm.nudgePopup();
-        return Boolean(await this._run(() => this.store.addStop(id)));
+        if (!quiet) {
+            this.setOpen(true);
+            this.vm.nudgePopup();
+        }
+        const ok = await this._run(() => this.store.addStop(id));
+        if (ok && quiet) this._addedToast(false);
+        return Boolean(ok);
+    }
+
+    /** Phones: "Ajouté à « name » · 3 invaders" (replaces the previous one, so adds in a row do not pile up). */
+    _addedToast(created) {
+        if (!this.route) return;
+        this._toast?.remove();
+        const what = created ? `Itinéraire « ${this.route.name} » créé` : `Ajouté à « ${this.route.name} »`;
+        this._toast = toast(`${what} · ${plural(this.count, 'invader')}`, { variant: 'success', timeout: 2500 });
     }
 
     /** Removes a stop for everyone. */
@@ -445,7 +465,8 @@ export class RoutePlanner {
 
     _popupAction(invader) {
         // phones: fold the list while a popup is open, so both fit between the top bar and the bottom bars
-        if (this.open && this.count && !this.collapsed && window.matchMedia(PHONE_MQ).matches) {
+        // (also an empty route: it stays folded once the first invader is added from the popup)
+        if (this.open && !this.collapsed && window.matchMedia(PHONE_MQ).matches) {
             queueMicrotask(() => {
                 this.collapsed = true;
                 this._render();
@@ -456,11 +477,7 @@ export class RoutePlanner {
         btn.type = 'button';
         btn.dataset.invaderId = String(invader.id);
         this._paintPopupButton(btn);
-        btn.addEventListener('click', () => {
-            this.toggle(invader.id);
-            // phones: the tray takes the room of the popup, which has done its job
-            if (window.matchMedia(PHONE_MQ).matches) this.vm.closePopup();
-        });
+        btn.addEventListener('click', () => this.toggle(invader.id)); // the popup stays (button flips to "Retirer")
         return btn;
     }
 

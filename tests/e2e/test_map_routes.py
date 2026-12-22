@@ -118,3 +118,33 @@ def test_marking_a_stop_takes_it_out_of_my_view_and_recomputes_in_order(alice_ma
     expect(ui.route_distance(page)).to_have_text('1,2 km')
     # personal: the shared route keeps its three stops
     assert len(ui.api_route(page, route['token'])['stops']) == 3
+
+
+def test_phone_adds_several_invaders_in_a_row_without_opening_the_tray(page, map_page):
+    page.set_viewport_size({'width': 390, 'height': 844})
+    map_page('alice')
+    for n, name in enumerate(('PA_11', 'PA_13'), start=1):
+        ui.open_popup(page, *d.pos(name))
+        ui.popup_route_button(page).dispatch_event('click')
+        expect(ui.popup_route_button(page)).to_contain_text("Retirer de l'itinéraire")  # the popup stays open
+        expect(ui.toast(page).last).to_contain_text(f"{n} invader")
+    expect(ui.route_tray(page)).to_be_hidden()
+    ids = ui.invader_db_ids(page)
+    stops = ui.api_route(page, ui.active_route_token(page))['stops']
+    assert [s['invader_id'] for s in stops] == [ids['PA_11'], ids['PA_13']]
+
+
+def test_my_routes_hides_empty_leftovers_and_stays_listed_after_deleting_the_active_route(alice_map):
+    page = alice_map
+    ids = ui.invader_db_ids(page)
+    ui.api_create_route(page, [], name='Vide')
+    ui.api_create_route(page, [ids['PA_11']], name='Balade')
+    active = ui.api_create_route(page, [ids['PA_13']], name='En cours')
+    ui.open_route(page, active['token'])
+
+    ui.route_menu_button(page).click()
+    expect(ui.route_menu_names(page)).to_have_text(['En cours', 'Balade'])
+    ui.route_menu_delete(page, 'En cours').click()
+    ui.modal_validate(page).click()
+    expect(ui.route_menu(page)).to_be_visible()
+    expect(ui.route_menu_names(page)).to_have_text(['Balade'])

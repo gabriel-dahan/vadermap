@@ -700,6 +700,25 @@ def open_route(page, token):
     page.evaluate('t => window.vaderMapRoute.openRoute(t)', token)
 
 
+def route_menu_button(page):
+    """The "Mes itinéraires" button of the tray head."""
+    return page.locator('#route-menu-btn')
+
+
+def route_menu(page):
+    return page.locator('#route-menu')
+
+
+def route_menu_names(page):
+    """Names of the routes listed in "Mes itinéraires", in order."""
+    return page.locator('#route-menu-list .vm-tray-route-name')
+
+
+def route_menu_delete(page, name):
+    """The "Supprimer" button of a route of "Mes itinéraires"."""
+    return page.locator('#route-menu-list').get_by_role('button', name=f'Supprimer : {name}', exact=True)
+
+
 def set_route_poll(page, ms):
     """Shorten the polling period of the active route (5 s in the app) to keep the tests fast."""
     page.evaluate('ms => window.vaderMapRoute.store.setPollInterval(ms)', ms)

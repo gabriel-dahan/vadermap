@@ -122,6 +122,8 @@ def user_profile(username: str):
             select(Route).where(Route.members.any(RouteMember.user_id == user.id)).order_by(Route.updated_at.desc())
         ).all()
         for r in found:
+            if r.is_empty_leftover(user):
+                continue
             item = r.summary(user)
             item['updated'] = r.updated_at.strftime('%d/%m/%Y')
             my_routes.append(item)
@@ -495,11 +497,18 @@ def _add_stops(route: Route, invader_ids: list[int]) -> bool:
 
 @secured_api('/routes', methods = ['GET'])
 def list_routes():
+    """My routes. Empty leftovers (Route.is_empty_leftover) are deleted, except the one open on this device (?keep=)."""
+    keep = request.args.get('keep')
     routes = db.session.scalars(
         select(Route).join(RouteMember, RouteMember.route_id == Route.id)
         .where(RouteMember.user_id == current_user.id).order_by(Route.updated_at.desc(), Route.id.desc())
     ).all()
-    return jsonify({'routes': [route.summary(current_user) for route in routes]})
+    leftovers = [r for r in routes if r.token != keep and r.is_empty_leftover(current_user)]
+    if leftovers:
+        for route in leftovers:
+            db.session.delete(route)
+        db.session.commit()
+    return jsonify({'routes': [route.summary(current_user) for route in routes if route not in leftovers]})
 
 @secured_api('/routes', methods = ['POST'])
 def create_route():

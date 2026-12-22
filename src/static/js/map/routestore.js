@@ -143,9 +143,12 @@ export class RouteStore {
         return data;
     }
 
-    /** The routes I am a member of: [{token, name, mode, stops, remaining, owner, is_owner, members, updated_at}]. */
+    /**
+     * The routes I am a member of: [{token, name, mode, stops, remaining, owner, is_owner, members, updated_at}].
+     * The server drops my empty, unshared routes on the way, except the active one (?keep=).
+     */
     async list() {
-        const data = await request('GET', '/api/routes');
+        const data = await request('GET', this.token ? `/api/routes?keep=${enc(this.token)}` : '/api/routes');
         return Array.isArray(data?.routes) ? data.routes : [];
     }
 

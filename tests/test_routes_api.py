@@ -175,3 +175,16 @@ def test_deleting_an_invader_bumps_routes(login, app, invaders):
     assert alice.post('/api/delete-invader', json={'lat': lat, 'lng': lng}).status_code == 200
     after = alice.get(f"/api/routes/{route['token']}").get_json()
     assert stop_ids(after) == [invaders[1]] and after['version'] == route['version'] + 1
+
+
+def test_listing_drops_my_empty_unshared_routes_except_the_kept_one(login, app, users, invaders):
+    alice = login('alice')
+    kept = alice.post('/api/routes', json={'name': 'Ouvert'}).get_json()['token']
+    alice.post('/api/routes', json={'name': 'Oublié'})
+    shared = alice.post('/api/routes', json={'name': 'Partagé'}).get_json()['token']
+    other_client(app, users, 'bob').get(f'/api/routes/{shared}')  # bob joins: no longer a leftover
+    alice.post('/api/routes', json={'name': 'Plein', 'invader_ids': invaders[:1]})
+
+    names = [r['name'] for r in alice.get(f'/api/routes?keep={kept}').get_json()['routes']]
+    assert sorted(names) == ['Ouvert', 'Partagé', 'Plein']
+    assert sorted(r['name'] for r in alice.get('/api/routes').get_json()['routes']) == ['Partagé', 'Plein']
