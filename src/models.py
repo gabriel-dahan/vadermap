@@ -10,6 +10,15 @@ users_invaders = db.Table('users_invaders',
     db.Column('user_id', db.Integer, db.ForeignKey('users.id', ondelete = 'CASCADE'), primary_key = True)
 )
 
+users_favorites = db.Table('users_favorites',
+    db.Column('user_id', db.Integer, db.ForeignKey('users.id', ondelete = 'CASCADE'), primary_key = True),
+    db.Column('invader_id', db.Integer, db.ForeignKey('invaders.id', ondelete = 'CASCADE'), primary_key = True)
+)
+
+ROUTE_MAX_STOPS = 50
+ROUTE_MODES = ('pedestrian', 'bicycle')
+DONE_KINDS = ('flashed', 'skipped', 'passed')
+
 def match_state(state: Literal[0, 1, 2, 3]) -> str:
     match state:
         case 1:
@@ -73,6 +82,9 @@ class User(db.Model, UserMixin):
     theme: int = db.Column(db.Integer, server_default = '0') # 0 -> dark ; 1 -> light
     patchnote_seen: bool = db.Column(db.Boolean, server_default = db.text('false'))
 
+    # FAVOURITES (personal)
+    favorites = db.relationship('Invader', secondary = users_favorites) # Many-to-Many
+
     # ACTIONS
     actions = db.relationship('Action', backref = 'user', lazy = True) # One-to-Many
 
@@ -97,6 +109,92 @@ class User(db.Model, UserMixin):
     def __repr__(self) -> str:
         return f'User(name: {self.name})'
     
+
+class Route(db.Model):
+    """ A named itinerary, shared through its token. """
+    __tablename__ = 'routes'
+
+    id: int = db.Column(db.Integer, primary_key = True)
+    token: str = db.Column(db.String(32), unique = True, nullable = False)
+    name: str = db.Column(db.String(60), nullable = False)
+    mode: str = db.Column(db.String(10), nullable = False, server_default = 'pedestrian') # 'pedestrian' | 'bicycle'
+    owner_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete = 'SET NULL'), nullable = True)
+    version: int = db.Column(db.Integer, nullable = False, default = 1, server_default = '1')
+    created_at: datetime = db.Column(db.DateTime, nullable = False, default = datetime.now)
+    updated_at: datetime = db.Column(db.DateTime, nullable = False, default = datetime.now)
+
+    owner = db.relationship('User', foreign_keys = [owner_id])
+    stops = db.relationship('RouteStop', order_by = 'RouteStop.position', cascade = 'all, delete-orphan')
+    members = db.relationship('RouteMember', order_by = 'RouteMember.joined_at', cascade = 'all, delete-orphan')
+    done = db.relationship('RouteDone', cascade = 'all, delete-orphan')
+
+    def touch(self) -> None:
+        """ Called on every shared edit: clients compare `version` to know when to refresh. """
+        self.version = (self.version or 0) + 1
+        self.updated_at = datetime.now()
+
+    def is_member(self, user) -> bool:
+        return any(m.user_id == user.id for m in self.members)
+
+    def done_for(self, user) -> list['RouteDone']:
+        return [d for d in self.done if d.user_id == user.id]
+
+    def as_json(self, user) -> dict:
+        return {
+            'token': self.token,
+            'name': self.name,
+            'mode': self.mode,
+            'version': self.version,
+            'is_owner': self.owner_id == user.id,
+            'owner': {'id': self.owner.id, 'name': self.owner.name} if self.owner else None,
+            'members': [{'id': m.user.id, 'name': m.user.name} for m in self.members],
+            'stops': [{'invader_id': s.invader_id, 'added_at': s.added_at.isoformat() if s.added_at else None} for s in self.stops],
+            'done': [{'invader_id': d.invader_id, 'kind': d.kind} for d in self.done_for(user)],
+            'created_at': self.created_at.isoformat(),
+            'updated_at': self.updated_at.isoformat()
+        }
+
+    def summary(self, user) -> dict:
+        stop_ids = {s.invader_id for s in self.stops}
+        my_done = {d.invader_id for d in self.done_for(user)} & stop_ids
+        return {
+            'token': self.token,
+            'name': self.name,
+            'mode': self.mode,
+            'stops': len(stop_ids),
+            'remaining': len(stop_ids) - len(my_done),
+            'owner': self.owner.name if self.owner else None,
+            'is_owner': self.owner_id == user.id,
+            'members': len(self.members),
+            'updated_at': self.updated_at.isoformat()
+        }
+
+class RouteStop(db.Model):
+    __tablename__ = 'route_stops'
+
+    route_id = db.Column(db.Integer, db.ForeignKey('routes.id', ondelete = 'CASCADE'), primary_key = True)
+    invader_id = db.Column(db.Integer, db.ForeignKey('invaders.id', ondelete = 'CASCADE'), primary_key = True, index = True)
+    position: int = db.Column(db.Integer, nullable = False)
+    added_at: datetime = db.Column(db.DateTime, default = datetime.now)
+
+class RouteMember(db.Model):
+    __tablename__ = 'route_members'
+
+    route_id = db.Column(db.Integer, db.ForeignKey('routes.id', ondelete = 'CASCADE'), primary_key = True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete = 'CASCADE'), primary_key = True, index = True)
+    joined_at: datetime = db.Column(db.DateTime, default = datetime.now)
+
+    user = db.relationship('User')
+
+class RouteDone(db.Model):
+    """ Personal progress on a route: an invader flashed, skipped ("Passer") or passed by. """
+    __tablename__ = 'route_done'
+
+    route_id = db.Column(db.Integer, db.ForeignKey('routes.id', ondelete = 'CASCADE'), primary_key = True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete = 'CASCADE'), primary_key = True)
+    invader_id = db.Column(db.Integer, db.ForeignKey('invaders.id', ondelete = 'CASCADE'), primary_key = True)
+    kind: str = db.Column(db.String(10), nullable = False) # 'flashed' | 'skipped' | 'passed'
+    date: datetime = db.Column(db.DateTime, default = datetime.now)
 
 def action_as_text(a: int) -> str:
     match a:

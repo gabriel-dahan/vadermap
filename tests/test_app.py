@@ -164,7 +164,7 @@ def test_route_validation_and_auth(login, client):
     assert client.post('/api/route', json={'points': ok}).status_code == 302  # not logged in yet
     client = login('bob')
     assert client.post('/api/route', json={'points': ok[:1]}).status_code == 400
-    assert client.post('/api/route', json={'points': ok * 6}).status_code == 400  # 12 points
+    assert client.post('/api/route', json={'points': ok * 26}).status_code == 400  # 52 points
     assert client.post('/api/route', json={'points': [[91, 2.35], [48.86, 2.36]]}).status_code == 400
 
 

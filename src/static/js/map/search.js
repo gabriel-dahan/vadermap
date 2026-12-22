@@ -48,12 +48,7 @@ export class MapSearch {
         wide.addEventListener('change', hint);
         hint();
 
-        this.input.addEventListener('input', () => this._onInput());
-        this.input.addEventListener('keydown', e => this._onKey(e));
-        this.input.addEventListener('focus', () => {
-            document.body.classList.add('vm-searching');
-            if (this.results.length || this.status.textContent) this._open();
-        });
+        this._bindInput();
         // Height of the visible area (minus the virtual keyboard): the results panel stops above it.
         const vv = window.visualViewport;
         if (vv) {
@@ -84,6 +79,41 @@ export class MapSearch {
         document.addEventListener('pointerdown', e => {
             if (!this.root.contains(e.target)) this._close();
         });
+    }
+
+    /** Listeners of the <input> itself (bound again when reset() swaps the element). */
+    _bindInput() {
+        this.input.addEventListener('input', () => this._onInput());
+        this.input.addEventListener('keydown', e => this._onKey(e));
+        this.input.addEventListener('focus', () => {
+            document.body.classList.add('vm-searching');
+            if (this.results.length || this.status.textContent) this._open();
+        });
+    }
+
+    /**
+     * Empties the field, closes the results and drops the field's undo history: the <input> is replaced by a fresh
+     * clone. iOS offers "Shake to Undo" ("Annuler la saisie ?") as long as a text field keeps an undo history, which
+     * pops up on every bump while riding with the map open (live navigation calls this when it starts).
+     */
+    reset() {
+        clearTimeout(this._timer);
+        this._abort?.abort();
+        this._abort = null;
+        this._seq++;
+        const old = this.input;
+        old.blur();
+        const fresh = old.cloneNode(false); // attributes only (id, aria-*, placeholder): no value, no history
+        fresh.value = '';
+        fresh.removeAttribute('aria-activedescendant');
+        fresh.setAttribute('aria-expanded', 'false');
+        old.replaceWith(fresh);
+        this.input = fresh;
+        this._bindInput();
+        this.clearBtn.hidden = true;
+        document.body.classList.remove('vm-searching');
+        this._show([], '');
+        this._close();
     }
 
     // ---------------------------------------------------------------------------------------- querying

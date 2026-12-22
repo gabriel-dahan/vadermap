@@ -62,32 +62,81 @@
         </div>
     </div>
 
-    <!-- ROUTE TRAY (js/map/routing.js): above the bottom bar on phones, small panel at the bottom left on desktop -->
-    <section id="route-tray" class="vm-tray vm-glass" aria-label="Itinéraire à pied" hidden>
+    <!-- ROUTE TRAY (js/map/routing.js): my view of the active named route (shared through a link). Above the bottom bar
+         on phones, small panel at the bottom left on desktop. "Mes itinéraires" replaces the body while open. -->
+    <section id="route-tray" class="vm-tray vm-glass" aria-label="Itinéraire" hidden>
         <header class="vm-tray-head">
-            <button type="button" id="route-collapse" class="vm-tray-title vm-focusable" aria-expanded="true" aria-controls="route-body" title="Réduire ou déplier la liste">
+            <button type="button" id="route-rename" class="vm-tray-title vm-focusable" title="Renommer l'itinéraire">
                 <svg class="vm-tray-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h6"/></svg>
-                <span class="vm-tray-name">Itinéraire</span>
-                <span id="route-count" class="vm-tray-count vm-display" title="Points de l'itinéraire">0/10</span>
-                <svg class="vm-tray-chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"/></svg>
+                <span id="route-name" class="vm-tray-name">Itinéraire</span>
+                <span id="route-count" class="vm-tray-count vm-display" hidden>0</span>
             </button>
-            <p id="route-summary" class="vm-tray-summary" role="status" hidden><strong id="route-distance" class="vm-mono"></strong><span aria-hidden="true">·</span><span id="route-duration" class="vm-mono"></span></p>
-            <button type="button" id="route-close" class="vm-btn vm-btn-ghost vm-btn-icon" aria-label="Fermer l'itinéraire" title="Fermer"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <button type="button" id="route-collapse" class="vm-btn vm-btn-ghost vm-btn-icon vm-tray-collapse" aria-expanded="true" aria-controls="route-body" aria-label="Réduire la liste" title="Réduire la liste" hidden><svg class="vm-tray-chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10l6 6 6-6"/></svg></button>
+            <button type="button" id="route-menu-btn" class="vm-btn vm-btn-ghost vm-btn-icon" aria-expanded="false" aria-controls="route-menu" aria-label="Mes itinéraires" title="Mes itinéraires"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/></svg></button>
+            <button type="button" id="route-close" class="vm-btn vm-btn-ghost vm-btn-icon" aria-label="Fermer le panneau" title="Fermer"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </header>
-        <div id="route-body" class="vm-tray-body">
-            <p id="route-hint" class="vm-tray-hint">Ajoutez des invaders depuis leur fiche ou leur popup.</p>
-            <ol id="route-list" class="vm-tray-list" aria-label="Étapes"></ol>
-            <div id="route-options" class="vm-tray-options">
-                <button type="button" id="route-from-me" class="vm-chip vm-tone-accent" aria-pressed="false" hidden><span class="vm-chip-icon is-svg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg></span>Partir de ma position</button>
-                <button type="button" id="route-optimize" class="vm-chip vm-tone-primary" aria-pressed="false"><span class="vm-chip-icon is-svg" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"><path d="M3 8.5l3 3 7-7"/></svg></span>Optimiser l'ordre</button>
-            </div>
-            <p id="route-note" class="vm-tray-note" hidden>Le premier et le dernier point restent fixes.</p>
+        <div id="route-meta" class="vm-tray-meta" hidden>
+            <p id="route-summary" class="vm-tray-summary" role="status" hidden><strong id="route-distance" class="vm-mono"></strong><span aria-hidden="true">·</span><span id="route-duration" class="vm-mono"></span></p>
+            <span id="route-members" class="vm-tray-members" role="img" hidden></span>
         </div>
-        <footer class="vm-tray-actions">
+        <div id="route-menu" class="vm-tray-menu" hidden>
+            <div class="vm-tray-menu-head">
+                <strong class="vm-tray-menu-title">Mes itinéraires</strong>
+                <button type="button" id="route-new" class="vm-btn vm-btn-sm vm-tray-new"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Nouvel itinéraire</button>
+            </div>
+            <p id="route-menu-status" class="vm-tray-hint" role="status"></p>
+            <ul id="route-menu-list" class="vm-tray-routes" aria-label="Mes itinéraires"></ul>
+            <button type="button" id="route-forget" class="vm-btn vm-btn-ghost vm-btn-sm vm-tray-forget" hidden>Fermer l'itinéraire en cours</button>
+        </div>
+        <div id="route-body" class="vm-tray-body">
+            <p id="route-hint" class="vm-tray-hint">Ajoutez des invaders depuis leur popup pour créer un itinéraire.</p>
+            <ol id="route-list" class="vm-tray-list" aria-label="Étapes"></ol>
+            <div id="route-options" class="vm-tray-options" hidden>
+                <div class="vm-seg" role="radiogroup" aria-label="Mode de déplacement">
+                    <button type="button" class="vm-seg-btn" role="radio" aria-checked="true" data-route-mode="pedestrian"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13" cy="4.5" r="1.8"/><path d="M9.5 21l2.2-6.5L14.5 17v4M8 12.5l2-4.5 3-.5 2.5 3.5 2.5 1M11.7 14.5l1.3-6.5"/></svg>À pied</button>
+                    <button type="button" class="vm-seg-btn" role="radio" aria-checked="false" data-route-mode="bicycle"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5l4-7h6l3 7M9.5 9.5l3 7h-7M15.5 9.5l-1-3h-2.5"/></svg>À vélo</button>
+                </div>
+                <button type="button" id="route-from-me" class="vm-chip vm-tone-accent" aria-pressed="false" hidden><span class="vm-chip-icon is-svg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg></span>Partir de ma position</button>
+            </div>
+            <p id="route-note" class="vm-tray-note" hidden>Optimiser l'ordre : le premier et le dernier point restent fixes.</p>
+        </div>
+        <footer id="route-actions" class="vm-tray-actions" hidden>
+            <button type="button" id="route-optimize" class="vm-btn" title="Le premier et le dernier point restent fixes." disabled><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L16 8M14 6l1-3 1 3 3 1-3 1-1 3-1-3-3-1zM6 6l.6 1.4L8 8l-1.4.6L6 10l-.6-1.4L4 8l1.4-.6z"/></svg>Optimiser l'ordre</button>
             <button type="button" id="route-compute" class="vm-btn vm-btn-primary" disabled><span class="vm-route-compute-label">Calculer</span></button>
-            <button type="button" id="route-clear" class="vm-btn" disabled>Effacer</button>
+            <button type="button" id="route-start" class="vm-btn vm-btn-primary" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M12 2.5l7.5 18-7.5-4-7.5 4z"/></svg>Démarrer</button>
         </footer>
     </section>
+
+    <!-- LIVE NAVIGATION (js/map/navigation.js): banner under the top bar (next invader, distances, "Recentrer",
+         "Arrêter"), arrival card above the bottom bar ("Marquer" / "Passer"), "Reprendre le suivi" after a reload. -->
+    <section id="nav-banner" class="vm-nav vm-glass" aria-label="Navigation" hidden>
+        <span class="vm-nav-glyph" aria-hidden="true"><img src="{{ url_for('static', filename='img/invader-logo-white.png') }}" alt=""></span>
+        <div class="vm-nav-info">
+            <p id="nav-next" class="vm-nav-next" aria-live="polite"><span id="nav-next-kicker" class="vm-nav-kicker">Prochain invader</span> <strong id="nav-next-name" class="vm-nav-name vm-mono"></strong></p>
+            <p class="vm-nav-stats"><strong id="nav-next-dist" class="vm-nav-dist vm-mono"></strong> <span id="nav-total" class="vm-nav-total"></span></p>
+        </div>
+        <div class="vm-nav-actions">
+            <button type="button" id="nav-recenter" class="vm-btn vm-btn-primary vm-nav-btn" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M12 2.5l7.5 18-7.5-4-7.5 4z"/></svg>Recentrer</button>
+            <button type="button" id="nav-stop" class="vm-btn vm-nav-btn vm-nav-stop"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>Arrêter</button>
+        </div>
+    </section>
+    <section id="nav-card" class="vm-nav-card vm-glass" aria-label="Invader à proximité" hidden>
+        <img id="nav-card-photo" class="vm-nav-card-photo" alt="">
+        <div class="vm-nav-card-text">
+            <p id="nav-card-sub" class="vm-nav-card-sub"></p>
+            <p id="nav-card-name" class="vm-nav-card-name vm-mono" aria-live="polite"></p>
+        </div>
+        <button type="button" id="nav-card-close" class="vm-btn vm-btn-ghost vm-btn-icon vm-nav-card-close" aria-label="Fermer" title="Fermer"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <div class="vm-nav-card-actions">
+            <button type="button" id="nav-card-pass" class="vm-btn vm-nav-card-pass">Passer</button>
+            <button type="button" id="nav-card-mark" class="vm-btn vm-btn-primary vm-nav-card-mark"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Marquer</button>
+        </div>
+    </section>
+    <div id="nav-resume" class="vm-nav-resume vm-glass" role="region" aria-label="Suivi interrompu" hidden>
+        <span class="vm-nav-resume-text">Suivi interrompu</span>
+        <button type="button" id="nav-resume-btn" class="vm-btn vm-btn-primary vm-nav-btn"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M12 2.5l7.5 18-7.5-4-7.5 4z"/></svg>Reprendre le suivi</button>
+        <button type="button" id="nav-resume-close" class="vm-btn vm-btn-ghost vm-btn-icon" aria-label="Ne pas reprendre le suivi" title="Ne pas reprendre"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
 
     <!-- STREET PHOTO VIEWER (js/map/streetview.js, Panoramax): bottom sheet on phones, left panel on desktop -->
     <aside id="streetview" class="vm-sv vm-glass" role="dialog" aria-label="Photo de rue" hidden>

@@ -1,8 +1,8 @@
 from flask_login import current_user
-from sqlalchemy import select
+from sqlalchemy import select, delete
 
 from . import db
-from .models import Invader, Action
+from .models import Invader, Action, Route, RouteStop, RouteMember, RouteDone, users_favorites
 
 from typing import Union, Literal
 from datetime import datetime
@@ -22,7 +22,8 @@ class MapData:
 
     def all(self) -> dict:
         return {
-            'invaders': [invader.as_json() for invader in db.session.scalars(select(Invader))]
+            'invaders': [invader.as_json() for invader in db.session.scalars(select(Invader))],
+            'favorites': [invader.id for invader in current_user.favorites] if current_user.is_authenticated else []
         }
 
     def claim_invader(self, lat: float, lng: float) -> bool | None:
@@ -33,9 +34,28 @@ class MapData:
             else:
                 invader.users.append(current_user)
                 claimed = True
+                self._mark_routes_done(invader)
             db.session.commit()
             return claimed
         return None
+
+    def _mark_routes_done(self, invader: Invader) -> None:
+        """ The user just flashed `invader`: it is done in every route they follow where it is a stop. """
+        route_ids = db.session.scalars(
+            select(RouteStop.route_id)
+            .join(RouteMember, RouteMember.route_id == RouteStop.route_id)
+            .where(RouteStop.invader_id == invader.id, RouteMember.user_id == current_user.id)
+        ).all()
+        if not route_ids:
+            return
+        already = set(db.session.scalars(
+            select(RouteDone.route_id).where(
+                RouteDone.user_id == current_user.id, RouteDone.invader_id == invader.id, RouteDone.route_id.in_(route_ids)
+            )
+        ))
+        for route_id in route_ids:
+            if route_id not in already:
+                db.session.add(RouteDone(route_id = route_id, user_id = current_user.id, invader_id = invader.id, kind = 'flashed'))
 
     def invader_change_state(self, lat: float, lng: float, state: Literal[0, 1, 2, 3]) -> None:
         try:
@@ -143,6 +163,15 @@ class MapData:
     def delete_invader(self, lat: float, lng: float) -> Union[dict, None]:
         if invader := _find_invader(lat, lng):
             data = invader.as_json()
+            now = datetime.now()
+            routes = db.session.scalars(select(Route).join(RouteStop, RouteStop.route_id == Route.id).where(RouteStop.invader_id == invader.id)).all()
+            for route in routes:
+                route.version = (route.version or 0) + 1
+                route.updated_at = now
+            # Done explicitly: SQLite only cascades with PRAGMA foreign_keys.
+            for model in (RouteStop, RouteDone):
+                db.session.execute(delete(model).where(model.invader_id == invader.id))
+            db.session.execute(delete(users_favorites).where(users_favorites.c.invader_id == invader.id))
             db.session.delete(invader)
             db.session.commit()
             return data

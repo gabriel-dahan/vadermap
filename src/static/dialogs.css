@@ -395,8 +395,10 @@ body:has(dialog.vm-dialog:modal) { overflow: hidden; }
 
 .vm-fiche__fav { display: flex; flex-direction: column; align-items: center; align-self: flex-start; gap: 0; margin: -8px -8px 0 0; }
 .vm-fiche__fav .vm-btn { color: var(--vm-fav-ink); }
-.vm-fiche__fav .vm-btn:disabled { opacity: .5; }
-.vm-fiche__soon { max-width: 64px; margin-top: -6px; color: var(--vm-text-muted); font: 500 10px/1.2 var(--vm-font-body); text-align: center; }
+.vm-fiche__fav .vm-btn svg { transition: transform var(--vm-dur) var(--vm-ease); }
+/* on: filled neon pink heart (the icon is a hollow pixel heart: its inner cut-out is hidden by a pink drop-shadow ring) */
+.vm-fiche__fav .vm-btn[aria-pressed="true"] { color: var(--vm-fav); background: color-mix(in srgb, var(--vm-fav) 16%, transparent); }
+.vm-fiche__fav .vm-btn[aria-pressed="true"] svg { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--vm-fav) 55%, transparent)); }
 
 /* footer: primary action */
 .vm-dialog--panel .vm-dialog__footer { padding-top: 12px; border-top: 1px solid var(--dlg-line); }

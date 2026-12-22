@@ -45,7 +45,7 @@ export function installTestHook(vaderMap) {
                 const claimed = vaderMap.hasInvader(inv);
                 return {
                     id: inv.id, full_id: inv.full_id, lat: inv.lat, lng: inv.lng, state: inv.state,
-                    claimed, icon: iconFile(inv.state, claimed),
+                    claimed, favorite: vaderMap.isFavorite(inv), icon: iconFile(inv.state, claimed),
                 };
             });
         },

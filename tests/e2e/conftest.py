@@ -127,10 +127,14 @@ def _reset_dataset(app):
     The seed users are updated in place (never recreated) so their ids, hence the session cookies saved by
     ``auth_states``, stay valid. Any other user (e.g. created by a signup test) is removed."""
     from src import db
-    from src.models import Action, Invader, User, users_invaders
+    from src.models import Action, Invader, Route, RouteDone, RouteMember, RouteStop, User, users_favorites, users_invaders
 
     with app.app_context():
+        # named routes reference invaders and users (no FK cascade on SQLite without the pragma): clear them first
+        for model in (RouteDone, RouteStop, RouteMember, Route):
+            db.session.query(model).delete()
         db.session.execute(users_invaders.delete())
+        db.session.execute(users_favorites.delete())  # invader ids get reused: favourites must not leak between tests
         db.session.query(Action).delete()
         db.session.query(Invader).delete()
         db.session.query(User).filter(User.name.notin_(list(SEED))).filter(

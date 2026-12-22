@@ -188,6 +188,25 @@ def popup_info_button(page):
     return popup(page).get_by_role('button', name='Informations')
 
 
+def popup_favorite_button(page, on: bool | None = None):
+    """The discreet heart toggle of the popup head ("Ajouter aux favoris" / "Retirer des favoris")."""
+    if on is None:
+        return popup(page).locator('.vm-popup-fav')
+    return popup(page).get_by_role('button', name='Retirer des favoris' if on else 'Ajouter aux favoris', exact=True)
+
+
+def popup_mark_button(page, marked: bool | None = None):
+    """The discreet "Marquer" / "Ne plus marquer" toggle of the popup head."""
+    if marked is None:
+        return popup(page).locator('.vm-popup-mark')
+    return popup(page).get_by_role('button', name='Ne plus marquer' if marked else 'Marquer', exact=True)
+
+
+def favorite_ids(page):
+    """Favourite invader ids of the logged-in user, as persisted server side."""
+    return page.request.get(f'{_origin(page)}/api/map').json()['favorites']
+
+
 # The popup can sit under the floating top banner and its open animation keeps it "unstable":
 # dispatch the click event instead of a pointer click.
 def click_popup_name(page):
@@ -636,6 +655,79 @@ def route_line_data(page):
     return page.evaluate("window.vaderMap.map.getSource('route').serialize().data")
 
 
+def route_stop_names(page):
+    return route_stops(page).locator('.vm-tray-stop-name')
+
+
+def route_stop_subs(page):
+    return route_stops(page).locator('.vm-tray-stop-sub')
+
+
+def route_name(page):
+    """The name of the active route in the tray head."""
+    return page.locator('#route-name')
+
+
+def route_compute_button(page):
+    return page.locator('#route-compute')
+
+
+def route_optimize_button(page):
+    return page.locator('#route-optimize')
+
+
+def route_mode(page, label):
+    """A choice of the walk / bike control ("À pied" / "À vélo")."""
+    return route_tray(page).get_by_role('radio', name=label, exact=True)
+
+
+def route_distance(page):
+    return page.locator('#route-distance')
+
+
+def route_members(page):
+    """Initials of the other members of a shared route."""
+    return page.locator('#route-members .vm-tray-member')
+
+
+def active_route_token(page):
+    """Token of the route open in the tray (or None)."""
+    return page.evaluate('window.vaderMapRoute.store.token')
+
+
+def open_route(page, token):
+    """Open (join) a named route in the tray, like its share link would (without reloading the page)."""
+    page.evaluate('t => window.vaderMapRoute.openRoute(t)', token)
+
+
+def set_route_poll(page, ms):
+    """Shorten the polling period of the active route (5 s in the app) to keep the tests fast."""
+    page.evaluate('ms => window.vaderMapRoute.store.setPollInterval(ms)', ms)
+
+
+def api_create_route(page, invader_ids, name=None):
+    """POST /api/routes as the logged-in user; returns the route JSON."""
+    body = {'invader_ids': invader_ids, **({'name': name} if name else {})}
+    r = page.request.post(f'{_origin(page)}/api/routes', data=body)
+    assert r.ok, r.text()
+    return r.json()
+
+
+def api_route(page, token):
+    """GET /api/routes/<token> as the logged-in user (joins it)."""
+    return page.request.get(f'{_origin(page)}/api/routes/{token}').json()
+
+
+def api_remove_route_stop(page, token, invader_id):
+    r = page.request.delete(f'{_origin(page)}/api/routes/{token}/stops/{invader_id}')
+    assert r.ok, r.text()
+
+
+def invader_db_ids(page):
+    """{'PA_10': <database id>, ...} of the logged-in user's map data."""
+    return {f"{i['city']}_{i['inv_id']}": i['id'] for i in api_map(page)}
+
+
 def streetview_panel(page):
     return page.locator('#streetview')
 
@@ -643,3 +735,62 @@ def streetview_panel(page):
 def layers_menu_photos(page):
     """The "Photos de rue" switch of the layers menu."""
     return page.locator('#map-layers-menu .map-ctrl-menu-photos')
+
+
+# --------------------------------------------------------------------------------------------------------
+# Live navigation (#nav-banner, #nav-card, #nav-resume)
+# --------------------------------------------------------------------------------------------------------
+
+def route_start_button(page):
+    """"Démarrer" in the route tray."""
+    return page.locator('#route-start')
+
+
+def nav_banner(page):
+    return page.locator('#nav-banner')
+
+
+def nav_next_name(page):
+    """Name of the next invader in the navigation banner."""
+    return page.locator('#nav-next-name')
+
+
+def nav_stop_button(page):
+    return nav_banner(page).get_by_role('button', name='Arrêter')
+
+
+def nav_recenter_button(page):
+    return nav_banner(page).get_by_role('button', name='Recentrer')
+
+
+def nav_card(page):
+    """The "invader nearby" card (arrival)."""
+    return page.locator('#nav-card')
+
+
+def nav_card_name(page):
+    return page.locator('#nav-card-name')
+
+
+def nav_mark_button(page):
+    return nav_card(page).get_by_role('button', name='Marquer')
+
+
+def nav_pass_button(page):
+    return nav_card(page).get_by_role('button', name='Passer')
+
+
+def nav_resume_button(page):
+    return page.get_by_role('button', name='Reprendre le suivi', exact=True)
+
+
+def move_to(context, lat, lng, accuracy=10):
+    """Fake a new geolocation fix (the permission must have been granted)."""
+    context.set_geolocation({'latitude': lat, 'longitude': lng, 'accuracy': accuracy})
+
+
+def reload_map(page):
+    """Reload /map and wait for ``vaderMapTest.ready``."""
+    page.reload()
+    page.wait_for_function('window.vaderMapTest !== undefined')
+    page.evaluate('window.vaderMapTest.ready')

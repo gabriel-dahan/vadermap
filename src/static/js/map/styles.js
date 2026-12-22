@@ -187,16 +187,20 @@ export function clusterImage(id, baseStyle, ratio, font) {
 
 // ---------------------------------------------------------------------------------------------- route stop badges
 // Numbered stops of the walking route: a round violet badge with the number in the display font, generated on
-// demand through 'styleimagemissing' like the cluster badges (vm-stop-<n>).
+// demand through 'styleimagemissing' like the cluster badges (vm-stop-<n>). Waypoints (stops I had already flashed,
+// kept in the shared path) get a greyed variant: vm-stop-w<n>.
 
 export const STOP_IMAGE_PREFIX = 'vm-stop-';
-const STOP_IMAGE_RE = /^vm-stop-(\d{1,2})$/;
+export const STOP_WAYPOINT_TAG = 'w';
+const STOP_IMAGE_RE = /^vm-stop-(w?)(\d{1,2})$/;
+const STOP_COLORS = { stop: ['#9476ff', '#6a45f0', 'rgba(20, 8, 60, 0.55)'], waypoint: ['#a4abb9', '#6b7385', 'rgba(20, 24, 40, 0.45)'] };
 
-/** Draws the badge for an image id (vm-stop-<n>), or returns null for another id. */
+/** Draws the badge for an image id (vm-stop-<n> / vm-stop-w<n>), or returns null for another id. */
 export function stopImage(id, ratio, font) {
     const m = STOP_IMAGE_RE.exec(id);
     if (!m) return null;
-    const label = m[1];
+    const label = m[2];
+    const [top, bottom, shadow] = m[1] ? STOP_COLORS.waypoint : STOP_COLORS.stop;
     const size = 24, margin = 6, total = size + 2 * margin;
     const px = Math.round(total * ratio);
     const canvas = document.createElement('canvas');
@@ -205,17 +209,17 @@ export function stopImage(id, ratio, font) {
     g.scale(ratio, ratio);
     const c = total / 2;
     g.save();
-    g.shadowColor = 'rgba(20, 8, 60, 0.55)';
+    g.shadowColor = shadow;
     g.shadowBlur = 5;
     g.shadowOffsetY = 1.5;
     g.beginPath();
     g.arc(c, c, size / 2, 0, Math.PI * 2);
-    g.fillStyle = '#6a45f0';
+    g.fillStyle = bottom;
     g.fill();
     g.restore();
     const grad = g.createLinearGradient(0, margin, 0, margin + size);
-    grad.addColorStop(0, '#9476ff');
-    grad.addColorStop(1, '#6a45f0');
+    grad.addColorStop(0, top);
+    grad.addColorStop(1, bottom);
     g.beginPath();
     g.arc(c, c, size / 2, 0, Math.PI * 2);
     g.fillStyle = grad;
@@ -228,5 +232,48 @@ export function stopImage(id, ratio, font) {
     g.textBaseline = 'middle';
     g.fillStyle = '#ffffff';
     g.fillText(label, c, c + 0.5);
+    return { data: g.getImageData(0, 0, px, px), pixelRatio: ratio };
+}
+
+// ---------------------------------------------------------------------------------------------- favourite heart
+// Small neon-pink pixel heart (dark outline, so it reads on the light, dark and satellite maps) drawn on the top-left
+// corner of the icons of the favourites. Static image: registered with the others (vadermap.js _registerImages).
+
+export const FAV_IMAGE = 'vm-fav-heart';
+
+/** 9x7 pixel heart. */
+const HEART_PIXELS = [
+    '.111.111.',
+    '111111111',
+    '111111111',
+    '.1111111.',
+    '..11111..',
+    '...111...',
+    '....1....',
+];
+
+export function favImage(ratio) {
+    const cols = 9, rows = 7, cell = 1.6, margin = 4;
+    const w = Math.ceil(cols * cell + 2 * margin), h = Math.ceil(rows * cell + 2 * margin);
+    const total = Math.max(w, h);
+    const px = Math.round(total * ratio);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = px;
+    const g = canvas.getContext('2d');
+    g.scale(ratio, ratio);
+    const x0 = (total - cols * cell) / 2, y0 = (total - rows * cell) / 2;
+    const draw = (fill, grow) => {
+        g.fillStyle = fill;
+        HEART_PIXELS.forEach((row, y) => [...row].forEach((c, x) => {
+            if (c !== '.') g.fillRect(x0 + x * cell - grow, y0 + y * cell - grow, cell + 2 * grow, cell + 2 * grow);
+        }));
+    };
+    g.shadowColor = 'rgba(255, 92, 200, 0.7)';
+    g.shadowBlur = 3;
+    draw('#1a0b18', 1.1);          // dark outline
+    g.shadowBlur = 0;
+    draw('#ff5cc8', 0);
+    g.fillStyle = '#ffd3f0';
+    g.fillRect(x0 + 1 * cell, y0 + 1 * cell, cell, cell);
     return { data: g.getImageData(0, 0, px, px), pixelRatio: ratio };
 }

@@ -1,4 +1,4 @@
-"""Smoke tests of the phase 5 extras: walking routes and Panoramax street photos (every remote call is faked)."""
+"""Smoke tests of the extras: routes (optimise) and Panoramax street photos (every remote call is faked)."""
 import json
 
 import pytest
@@ -11,7 +11,7 @@ pytestmark = pytest.mark.e2e
 CORS = {'access-control-allow-origin': '*'}
 
 
-def test_walking_route_orders_the_stops_and_draws_the_line(alice_map):
+def test_route_optimise_shares_the_new_order_and_draws_the_line(alice_map):
     page = alice_map
     requests = []
 
@@ -30,16 +30,23 @@ def test_walking_route_orders_the_stops_and_draws_the_line(alice_map):
         ui.popup_route_button(page).dispatch_event('click')
         expect(ui.popup_route_button(page)).to_contain_text("Retirer de l'itinéraire")
     expect(ui.route_tray(page)).to_be_visible()
-    expect(ui.route_stops(page)).to_have_count(3)
+    expect(ui.route_stop_names(page)).to_have_text(['PA_10', 'PA_11', 'PA_12'])
 
-    page.locator('#route-optimize').click()
-    page.locator('#route-compute').click()
-    expect(page.locator('#route-distance')).to_have_text('2,4 km')
+    ui.route_optimize_button(page).click()
+    expect(ui.route_distance(page)).to_have_text('2,4 km')
     expect(page.locator('#route-duration')).to_have_text('29 min')
-    # the order returned by the service is the one displayed
-    expect(ui.route_stops(page).locator('.vm-tray-stop-name')).to_have_text(['PA_10', 'PA_12', 'PA_11'])
-    assert requests == [{'points': [list(d.pos(n)) for n in ('PA_10', 'PA_11', 'PA_12')], 'optimize': True}]
+    # the optimised order is displayed and shared (saved on the server) ...
+    expect(ui.route_stop_names(page)).to_have_text(['PA_10', 'PA_12', 'PA_11'])
+    ids = ui.invader_db_ids(page)
+    token = ui.active_route_token(page)
+    ui.expect_poll(lambda: [s['invader_id'] for s in ui.api_route(page, token)['stops']]).to_be(
+        [ids['PA_10'], ids['PA_12'], ids['PA_11']])
+    assert requests == [{'points': [list(d.pos(n)) for n in ('PA_10', 'PA_11', 'PA_12')], 'optimize': True,
+                         'mode': 'pedestrian'}]
     ui.expect_poll(lambda: len(ui.route_line_data(page).get('geometry', {}).get('coordinates', []))).to_be(3)
+    # ... and the line already follows it: no second request
+    page.wait_for_timeout(900)
+    assert len(requests) == 1
 
 
 def test_street_photos_open_the_nearest_picture_or_say_there_is_none(alice_map):

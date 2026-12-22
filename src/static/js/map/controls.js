@@ -83,7 +83,7 @@ export class MapControls {
         this.layersBtn.setAttribute('aria-expanded', 'false');
         this.followBtn = this._button('follow', FOLLOW_TITLES.off, { content: icon('follow') });
         this.followBtn.dataset.follow = 'off';
-        this.routeBtn = this._button('route', 'Itinéraire à pied', { content: icon('route') });
+        this.routeBtn = this._button('route', 'Itinéraire', { content: icon('route') });
         this.routeBadge = document.createElement('span');
         this.routeBadge.className = 'map-ctrl-badge vm-display';
         this.routeBadge.hidden = true;
@@ -160,7 +160,7 @@ export class MapControls {
             item.querySelector('.map-ctrl-menu-hint').textContent = hint;
             return item;
         };
-        this.menuRoute = extraItem('map-ctrl-menu-route', 'is-route', 'Itinéraire', 'À pied, entre invaders', 'menuitem', false);
+        this.menuRoute = extraItem('map-ctrl-menu-route', 'is-route', 'Itinéraire', 'À pied ou à vélo, à partager', 'menuitem', false);
         this.menuPhotos = extraItem('map-ctrl-menu-photos', 'is-photos', 'Photos de rue (Panoramax)', 'Touchez une ligne', 'menuitemcheckbox', true);
         this.menuPhotos.setAttribute('aria-checked', 'false');
         if (this.route) this.menu.append(this.menuRoute);
@@ -245,11 +245,11 @@ export class MapControls {
                 this.routeBtn.classList.toggle('has-items', n > 0);
                 this.routeBadge.hidden = n === 0;
                 this.routeBadge.textContent = String(n);
-                this.routeBtn.title = n ? `Itinéraire à pied (${n} point${n > 1 ? 's' : ''})` : 'Itinéraire à pied';
+                this.routeBtn.title = n ? `Itinéraire (${n} invader${n > 1 ? 's' : ''})` : 'Itinéraire';
                 this.routeBtn.setAttribute('aria-label', this.routeBtn.title);
                 const count = this.menuRoute.querySelector('.map-ctrl-count');
                 count.hidden = n === 0;
-                count.textContent = `${n}/10`;
+                count.textContent = String(n);
                 this.menuRoute.classList.toggle('is-on', open);
                 this._syncExtraDot();
             };
@@ -370,6 +370,11 @@ export class MapControls {
         } else {
             this._setFollow('off');
         }
+    }
+
+    /** Leaves follow mode (used by the live navigation, which drives the camera itself). */
+    stopFollow() {
+        if (this.followMode !== 'off') this._setFollow('off');
     }
 
     _setFollow(mode) {

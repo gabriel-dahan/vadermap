@@ -16,6 +16,7 @@ const ICON = {
     copy: svg('<path d="M5 1h9v1h1v9h-1v1H5v-1H4V2h1zm1 2v7h7V3zM2 5h1v8h8v1h1v1H2v-1H1V6h1z"/>'),
     check: svg('<path d="M6.5 11.2 3.3 8l1.1-1.1 2.1 2.1 5.1-5.1 1.1 1.1z"/>'),
     heart: svg('<path d="M3 2h3v1h1v1h2V3h1V2h3v1h1v1h1v4h-1v1h-1v1h-1v1h-1v1h-1v1H9v1H7v-1H6v-1H5v-1H4v-1H3V9H2V8H1V4h1V3h1zm0 2v3h1v1h1v1h1v1h1v1h2v-1h1V9h1V8h1V7h1V4h-1V3h-2v1h-1v1H7V4H6V3H4v1z"/>'),
+    heartOn: svg('<path d="M3 2h3v1h1v1h2V3h1V2h3v1h1v1h1v4h-1v1h-1v1h-1v1h-1v1h-1v1H9v1H7v-1H6v-1H5v-1H4v-1H3V9H2V8H1V4h1V3h1z"/>'),
     pen: svg('<path d="M11 2h2v1h1v2h-1v1h-1V5h-1V4h-1V3h1zM9 4h1v1h1v1h1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H3v-3h1V9h1V8h1V7h1V6h1V5h1z"/>', 14),
     plus: svg('<path d="M7 2h2v5h5v2H9v5H7V9H2V7h5z"/>', 14),
     trash: svg('<path d="M6 1h4v1h4v2H2V2h4zM3 5h10v9h-1v1H4v-1H3zm2 2v6h2V7zm4 0v6h2V7z"/>'),
@@ -233,9 +234,20 @@ export async function openInvaderSheet(ctx, invader) {
     const aside = document.createElement('div');
     aside.className = 'vm-fiche__fav';
     aside.innerHTML = `
-        <button id="mark-invader-as-favorite" type="button" class="vm-btn vm-btn-icon vm-btn-ghost" disabled
-            aria-describedby="vm-fav-soon">${ICON.heart}<span class="vm-sr-only">Marquer comme favori</span></button>
-        <span class="vm-fiche__soon" id="vm-fav-soon">Arrive bientôt</span>`;
+        <button id="mark-invader-as-favorite" type="button" class="vm-btn vm-btn-icon vm-btn-ghost" aria-pressed="false"
+            title="Ajouter aux favoris"><span class="vm-sr-only">Ajouter aux favoris</span></button>`;
+    const favBtn = aside.querySelector('button');
+    const renderFavorite = () => {
+        const on = ctx.isFavorite(invader);
+        favBtn.setAttribute('aria-pressed', String(on));
+        favBtn.title = on ? 'Retirer des favoris' : 'Ajouter aux favoris';
+        favBtn.innerHTML = `${on ? ICON.heartOn : ICON.heart}<span class="vm-sr-only">${favBtn.title}</span>`;
+    };
+    renderFavorite();
+    favBtn.onclick = async () => {
+        await ctx.toggleFavorite(invader);
+        renderFavorite();
+    };
 
     // ---- footer: the primary action, thumb-reachable on phones
     const claimBtn = document.createElement('button');

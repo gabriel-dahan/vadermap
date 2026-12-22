@@ -32,6 +32,32 @@
             {% endif %}
         </section>
 
+        {% if is_own %}
+            <section class="pf-routes" aria-labelledby="pf-routes-title">
+                <h2 class="pf-routes-title vm-display" id="pf-routes-title">Itinéraires</h2>
+                {% if my_routes %}
+                    <ul class="pf-routes-list">
+                        {% for r in my_routes %}
+                            <li>
+                                <a class="pf-route vm-focusable" href="{{ url_for('map', route = r.token) }}">
+                                    <span class="pf-route-name">{{ r.name }}</span>
+                                    <span class="pf-route-mode vm-mono">{{ 'À vélo' if r.mode == 'bicycle' else 'À pied' }}</span>
+                                    <span class="pf-route-meta">
+                                        {{ r.stops }} invader{{ 's' if r.stops > 1 }} · {{ r.remaining }} restant{{ 's' if r.remaining > 1 }}
+                                        {%- if r.owner and not r.is_owner %} · par {{ r.owner }}{% endif %}
+                                        {%- if r.members > 1 %} · {{ r.members }} participants{% endif %}
+                                        · {{ r.updated }}
+                                    </span>
+                                </a>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="pf-note">Aucun itinéraire. Ajoutez des invaders à un itinéraire depuis la carte.</p>
+                {% endif %}
+            </section>
+        {% endif %}
+
         <div class="pf-search">
             <label class="vm-sr-only" for="invader-search">Rechercher un invader : </label>
             <svg class="pf-search-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/></svg>

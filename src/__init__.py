@@ -1,5 +1,6 @@
 import math
 import os
+import secrets
 import time
 from collections import defaultdict, deque
 from datetime import datetime
@@ -115,12 +116,23 @@ def user_profile(username: str):
         for city in scraper.get_cities()
     ]
 
+    my_routes = []
+    if current_user.is_authenticated and current_user.id == user.id:
+        found = db.session.scalars(
+            select(Route).where(Route.members.any(RouteMember.user_id == user.id)).order_by(Route.updated_at.desc())
+        ).all()
+        for r in found:
+            item = r.summary(user)
+            item['updated'] = r.updated_at.strftime('%d/%m/%Y')
+            my_routes.append(item)
+
     return render_template(
         'profile.html',
         user = user,
         invaders = db.session.scalars(select(Invader)).all(),
         sort_with_none = sort_with_none,
-        user_invaders_by_city = user_invaders_by_city
+        user_invaders_by_city = user_invaders_by_city,
+        my_routes = my_routes
     )
 
 from .forms import LoginForm, RegistrationForm, EditProfileForm
@@ -254,9 +266,10 @@ def claim_invader():
             'error': 'Missing one argument.'
         })
 
-    vmap.claim_invader(lat, lng)
+    claimed = vmap.claim_invader(lat, lng)
     return jsonify({
-        'message': 'Invader claimed successfully.'
+        'message': 'Invader claimed successfully.',
+        'claimed': bool(claimed)
     })
 
 @secured_api('/invader-change-state', methods = ['POST'])
@@ -415,9 +428,212 @@ def get_invader_image():
 def get_cities():
     return jsonify({ 'cities' : scraper.get_cities() })
 
-from .routing import RoutingError, walking_route
+## FAVOURITES ##
 
-ROUTE_MAX_POINTS = 10
+def _json_dict() -> dict:
+    data = _json_body()
+    return data if isinstance(data, dict) else {}
+
+def _int_id(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+@secured_api('/favorite-invader', methods = ['POST'])
+def favorite_invader():
+    invader_id = _int_id(_json_dict().get('id'))
+    invader = db.session.get(Invader, invader_id) if invader_id is not None else None
+    if invader is None:
+        return jsonify({'error': 'Invader was not found.'}), 404
+
+    if invader in current_user.favorites:
+        current_user.favorites.remove(invader)
+        favorite = False
+    else:
+        current_user.favorites.append(invader)
+        favorite = True
+    db.session.commit()
+    return jsonify({'favorite': favorite})
+
+## NAMED ROUTES ##
+
+ROUTE_NAME_MAX = 60
+ROUTE_LIMIT_ERROR = 'Un itinéraire est limité à 50 invaders.'
+
+def _clean_route_name(raw) -> str | None:
+    """Trimmed name, or None when it is not a 1..60 chars string."""
+    if not isinstance(raw, str):
+        return None
+    name = raw.strip()
+    return name if 1 <= len(name) <= ROUTE_NAME_MAX else None
+
+def _route_or_404(token: str, member_required: bool = True):
+    """(route, error response): 404 for an unknown token, 403 when the user is not a member."""
+    route = db.session.scalar(select(Route).filter_by(token = token))
+    if route is None:
+        return None, (jsonify({'error': 'Itinéraire introuvable.'}), 404)
+    if member_required and not route.is_member(current_user):
+        return None, (jsonify({'error': 'Vous ne participez pas à cet itinéraire.'}), 403)
+    return route, None
+
+def _route_edited(route: Route):
+    route.touch()
+    db.session.commit()
+    return jsonify(route.as_json(current_user))
+
+def _renumber(stops: list[RouteStop]) -> None:
+    for position, stop in enumerate(stops):
+        stop.position = position
+
+def _add_stops(route: Route, invader_ids: list[int]) -> bool:
+    """Appends the invaders not yet in the route; False when the limit would be exceeded."""
+    present = {s.invader_id for s in route.stops}
+    new_ids = [i for i in dict.fromkeys(invader_ids) if i not in present]
+    if len(present) + len(new_ids) > ROUTE_MAX_STOPS:
+        return False
+    for invader_id in new_ids:
+        route.stops.append(RouteStop(invader_id = invader_id, position = len(route.stops)))
+    return True
+
+@secured_api('/routes', methods = ['GET'])
+def list_routes():
+    routes = db.session.scalars(
+        select(Route).join(RouteMember, RouteMember.route_id == Route.id)
+        .where(RouteMember.user_id == current_user.id).order_by(Route.updated_at.desc(), Route.id.desc())
+    ).all()
+    return jsonify({'routes': [route.summary(current_user) for route in routes]})
+
+@secured_api('/routes', methods = ['POST'])
+def create_route():
+    data = _json_dict()
+    name = data.get('name')
+    name = datetime.now().strftime('Itinéraire du %d/%m') if name is None else _clean_route_name(name)
+    mode = data.get('mode', 'pedestrian')
+    invader_ids = data.get('invader_ids', [])
+    if name is None or mode not in NAMED_ROUTE_MODES or not isinstance(invader_ids, list) or not all(_int_id(i) is not None for i in invader_ids):
+        return jsonify({'error': 'Nom, mode ou liste d\'invaders invalide.'}), 400
+    existing = set(db.session.scalars(select(Invader.id).where(Invader.id.in_(invader_ids))).all()) if invader_ids else set()
+    invader_ids = [i for i in dict.fromkeys(invader_ids) if i in existing]
+    if len(invader_ids) > ROUTE_MAX_STOPS:
+        return jsonify({'error': ROUTE_LIMIT_ERROR}), 400
+
+    route = Route(token = secrets.token_urlsafe(16), name = name, mode = mode, owner_id = current_user.id, version = 1)
+    route.members.append(RouteMember(user_id = current_user.id))
+    _add_stops(route, invader_ids)
+    db.session.add(route)
+    db.session.commit()
+    return jsonify(route.as_json(current_user)), 201
+
+@secured_api('/routes/<token>', methods = ['GET'])
+def get_route(token: str):
+    route, error = _route_or_404(token, member_required = False)
+    if error:
+        return error
+    if route.is_member(current_user):
+        since = request.args.get('since', type = int)
+        done = request.args.get('done', type = int)
+        if since is not None and done is not None and route.version == since and len(route.done_for(current_user)) == done:
+            return jsonify({'changed': False})
+    else:
+        route.members.append(RouteMember(user_id = current_user.id))  # Opening the link joins the route.
+        db.session.commit()
+    return jsonify(route.as_json(current_user))
+
+@secured_api('/routes/<token>/stops', methods = ['POST'])
+def add_route_stop(token: str):
+    route, error = _route_or_404(token)
+    if error:
+        return error
+    invader_id = _int_id(_json_dict().get('invader_id'))
+    if invader_id is None or db.session.get(Invader, invader_id) is None:
+        return jsonify({'error': 'Invader was not found.'}), 404
+    if any(s.invader_id == invader_id for s in route.stops):
+        return jsonify(route.as_json(current_user))
+    if not _add_stops(route, [invader_id]):
+        return jsonify({'error': ROUTE_LIMIT_ERROR}), 400
+    return _route_edited(route)
+
+@secured_api('/routes/<token>/stops/<int:invader_id>', methods = ['DELETE'])
+def remove_route_stop(token: str, invader_id: int):
+    route, error = _route_or_404(token)
+    if error:
+        return error
+    stop = next((s for s in route.stops if s.invader_id == invader_id), None)
+    if stop is not None:
+        route.stops.remove(stop)
+        db.session.flush()
+        _renumber(route.stops)
+    return _route_edited(route)
+
+@secured_api('/routes/<token>/order', methods = ['PUT'])
+def reorder_route(token: str):
+    route, error = _route_or_404(token)
+    if error:
+        return error
+    ids = _json_dict().get('invader_ids')
+    if not isinstance(ids, list) or not all(_int_id(i) is not None for i in ids):
+        return jsonify({'error': 'invader_ids must be a list of ids.'}), 400
+    by_id = {s.invader_id: s for s in route.stops}
+    listed = [by_id[i] for i in dict.fromkeys(ids) if i in by_id]
+    listed_ids = {s.invader_id for s in listed}
+    # Stops not listed (e.g. added by a friend meanwhile) keep their previous relative order, after the listed ones.
+    _renumber(listed + [s for s in route.stops if s.invader_id not in listed_ids])
+    return _route_edited(route)
+
+@secured_api('/routes/<token>', methods = ['PATCH'])
+def update_route(token: str):
+    route, error = _route_or_404(token)
+    if error:
+        return error
+    data = _json_dict()
+    if 'name' in data:
+        name = _clean_route_name(data['name'])
+        if name is None:
+            return jsonify({'error': f'Le nom doit faire de 1 à {ROUTE_NAME_MAX} caractères.'}), 400
+        route.name = name
+    if 'mode' in data:
+        if data['mode'] not in NAMED_ROUTE_MODES:
+            return jsonify({'error': 'Mode invalide.'}), 400
+        route.mode = data['mode']
+    return _route_edited(route)
+
+@secured_api('/routes/<token>/done', methods = ['POST'])
+def mark_route_done(token: str):
+    route, error = _route_or_404(token)
+    if error:
+        return error
+    data = _json_dict()
+    invader_id, kind = _int_id(data.get('invader_id')), data.get('kind')
+    if kind not in ('skipped', 'passed'):  # 'flashed' only comes from the claim hook.
+        return jsonify({'error': 'kind must be skipped or passed.'}), 400
+    if not any(s.invader_id == invader_id for s in route.stops):
+        return jsonify({'error': 'Invader was not found.'}), 404
+    row = db.session.get(RouteDone, (route.id, current_user.id, invader_id))
+    if row is None:
+        db.session.add(RouteDone(route_id = route.id, user_id = current_user.id, invader_id = invader_id, kind = kind))
+    else:
+        row.kind, row.date = kind, datetime.now()
+    db.session.commit()
+    db.session.refresh(route)
+    return jsonify(route.as_json(current_user))
+
+@secured_api('/routes/<token>', methods = ['DELETE'])
+def delete_route(token: str):
+    route, error = _route_or_404(token)
+    if error:
+        return error
+    if route.owner_id == current_user.id:
+        db.session.delete(route)
+        db.session.commit()
+        return jsonify({'deleted': True})
+    for member in [m for m in route.members if m.user_id == current_user.id]:
+        route.members.remove(member)
+    for row in route.done_for(current_user):
+        route.done.remove(row)
+    db.session.commit()
+    return jsonify({'left': True})
+
+from .routing import MODES as ROUTE_MODES, RoutingError, compute_route
+
+ROUTE_MAX_POINTS = 51
 ROUTE_MAX_REQUESTS_PER_MINUTE = 20
 _route_requests: defaultdict[int, deque] = defaultdict(deque)  # user id -> timestamps of recent requests
 
@@ -453,16 +669,18 @@ def route():
         data = {}
     points = _parse_route_points(data.get('points'))
     optimize = data.get('optimize', False)
-    if points is None or not isinstance(optimize, bool):
+    mode = data.get('mode', 'pedestrian')
+    if points is None or not isinstance(optimize, bool) or mode not in ROUTE_MODES:
         return jsonify({
-            'error': f'points must be 2 to {ROUTE_MAX_POINTS} [lat, lng] pairs within range; optimize must be a boolean.'
+            'error': f'points must be 2 to {ROUTE_MAX_POINTS} [lat, lng] pairs within range; optimize must be a boolean; '
+                     f'mode must be one of {", ".join(ROUTE_MODES)}.'
         }), 400
 
     if _route_rate_limited(current_user.id):
         return jsonify({'error': 'Trop de demandes, réessayez dans une minute.'}), 429
 
     try:
-        result = walking_route(points, optimize)
+        result = compute_route(points, optimize, mode)
     except RoutingError as exc:
         return jsonify({'error': str(exc)}), 502
     return jsonify(result)
@@ -572,7 +790,7 @@ def spotter_apply():
 
 __app__.register_blueprint(api, url_prefix = '/api')
 
-from .models import Invader, User, Action, action_as_text
+from .models import Invader, User, Action, Route, RouteStop, RouteMember, RouteDone, ROUTE_MAX_STOPS, ROUTE_MODES as NAMED_ROUTE_MODES, action_as_text
 
 # --- ADMIN PAGE --- #
 

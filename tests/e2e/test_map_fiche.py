@@ -45,10 +45,22 @@ def test_fiche_coordinates_date_and_relative_time(alice_map):
     expect(ui.toast(alice_map)).to_have_text('Coordonnées copiées')
 
 
-def test_favorite_button_is_a_disabled_placeholder(alice_map):
-    open_fiche(alice_map, 'PA_10')
-    expect(ui.fiche_favorite_button(alice_map)).to_be_disabled()
-    expect(ui.fiche_favorite_button(alice_map)).to_have_text('Marquer comme favori')
+def test_favorite_button_toggles_and_filters(alice_map):
+    page = alice_map
+    open_fiche(page, 'PA_10')
+    btn = ui.fiche_favorite_button(page)
+    expect(btn).to_have_attribute('aria-pressed', 'false')
+    expect(btn).to_have_accessible_name('Ajouter aux favoris')
+    btn.click()
+    expect(btn).to_have_attribute('aria-pressed', 'true')
+    expect(btn).to_have_accessible_name('Retirer des favoris')
+    ui.expect_poll(lambda: len(ui.favorite_ids(page))).to_be(1)
+    assert [i['full_id'] for i in ui.map_invaders(page) if i['favorite']] == ['PA_10']
+
+    page.reload()
+    page.evaluate('window.vaderMapTest.ready')
+    ui.set_filters(page, 'Favoris')
+    ui.expect_poll(lambda: {i['full_id'] for i in ui.map_invaders(page)}).to_be({'PA_10'})
 
 
 def test_claim_and_unclaim_toggle(alice_map):

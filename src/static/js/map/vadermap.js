@@ -2,6 +2,7 @@
 // filters (state only: the chips live in filters.js), add gesture and the `ctx` object used by the invader dialogs.
 // Requires the global `maplibregl` (map.html).
 import { VaderAPI } from '../api.js';
+import { toast } from '../ui/modals.js';
 import { formatInvaderName, stateLabel } from '../utils.js';
 import { openAddDialog, openInvaderSheet, openRenameDialog } from '../invader/dialogs.js';
 import { ICON_FILES, POINTER_URL, iconFile, iconFileUrl, iconUrl } from '../invader/icons.js';
@@ -9,8 +10,8 @@ import * as C from './config.js';
 import { AddGesture } from './gestures.js';
 import { circleRing, ringBounds } from './geo.js';
 import {
-    BUILDINGS_3D_LAYER, CLUSTER_IMAGE_EXPR, CLUSTER_IMAGE_PREFIX, STOP_IMAGE_PREFIX, TERRAIN_SOURCE_ID, buildStyle, clusterImage,
-    stopImage, terrainSource,
+    BUILDINGS_3D_LAYER, CLUSTER_IMAGE_EXPR, CLUSTER_IMAGE_PREFIX, FAV_IMAGE, STOP_IMAGE_PREFIX, TERRAIN_SOURCE_ID, buildStyle,
+    clusterImage, favImage, stopImage, terrainSource,
 } from './styles.js';
 
 const INVADERS_SOURCE = 'invaders';
@@ -24,6 +25,7 @@ export const LAYERS = {
     glow: 'invader-glow',
     clusters: 'invader-clusters',
     invaders: 'invaders',
+    favorites: 'invader-favorites',
 };
 
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -35,6 +37,15 @@ const STATE_TONE = { 0: 'ok', 1: 'missing', 2: 'destroyed', 3: 'damaged' };
 const NEON = { ok: '#2ee66b', missing: '#9aa3b2', destroyed: '#ff4d5e', damaged: '#ffb020', accent: '#22e5ff', primary: '#7c59fa' };
 /** Font of the cluster counts (drawn on a canvas, see styles.js clusterImage). */
 const CLUSTER_COUNT_FONT = "'Silkscreen', 'JetBrains Mono', monospace";
+
+const QUICK_SVG = d => `<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="${d}"/></svg>`;
+/** Glyphs of the popup quick buttons (same pixel style as the fiche: heart, check, invader). */
+const QUICK_ICON = {
+    heart: QUICK_SVG('M3 2h3v1h1v1h2V3h1V2h3v1h1v1h1v4h-1v1h-1v1h-1v1h-1v1h-1v1H9v1H7v-1H6v-1H5v-1H4v-1H3V9H2V8H1V4h1V3h1zm0 2v3h1v1h1v1h1v1h1v1h2v-1h1V9h1V8h1V7h1V4h-1V3h-2v1h-1v1H7V4H6V3H4v1z'),
+    heartOn: QUICK_SVG('M3 2h3v1h1v1h2V3h1V2h3v1h1v1h1v4h-1v1h-1v1h-1v1h-1v1h-1v1H9v1H7v-1H6v-1H5v-1H4v-1H3V9H2V8H1V4h1V3h1z'),
+    check: QUICK_SVG('M6.5 11.2 3.3 8l1.1-1.1 2.1 2.1 5.1-5.1 1.1 1.1z'),
+    invader: '<span class="vm-invader-glyph" aria-hidden="true"></span>',
+};
 
 function prefersReducedMotion() {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -78,6 +89,7 @@ export class VaderMap {
         this.api = new VaderAPI();
         this.map = null;
         this.data = { invaders: [] };
+        this.favorites = new Set(); // db ids of my favourites (personal, from /api/map)
         this.currentUser = null;
         this.cities = {};
         this.filters = [];
@@ -116,6 +128,7 @@ export class VaderMap {
             invaderCount: () => this.data.invaders.length,
             hasInvader: invader => this.hasInvader(invader),
             isFavorite: invader => this.isFavorite(invader),
+            toggleFavorite: invader => this.toggleFavorite(invader),
             iconUrl: (state, claimed) => iconUrl(state, claimed),
             refresh: () => this.refresh(),
         };
@@ -127,6 +140,7 @@ export class VaderMap {
         const [data, user, cities] = await Promise.all([
             this.api.getMapData(), this.api.getCurrentUser(), this.api.getCities()]);
         this.data = data;
+        this.favorites = new Set(data.favorites ?? []);
         this.currentUser = user.current_user;
         this.cities = cities.cities;
 
@@ -190,6 +204,9 @@ export class VaderMap {
             if (this.map.hasImage(id)) this.map.removeImage(id);
             this.map.addImage(id, rasterize(img, size, ratio), { pixelRatio: ratio });
         }
+        if (this.map.hasImage(FAV_IMAGE)) this.map.removeImage(FAV_IMAGE);
+        const heart = favImage(ratio);
+        this.map.addImage(FAV_IMAGE, heart.data, { pixelRatio: heart.pixelRatio });
         // cluster badges: dropped, regenerated at the new ratio by 'styleimagemissing'
         for (const id of this.map.listImages()) {
             if (id.startsWith(CLUSTER_IMAGE_PREFIX) || id.startsWith(STOP_IMAGE_PREFIX)) this.map.removeImage(id);
@@ -323,7 +340,7 @@ export class VaderMap {
         return p ? { lat: p.lat, lng: p.lng, accuracy: p.accuracy } : null;
     }
 
-    /** callback({lat, lng, accuracy, heading}) on every geolocation fix (heading: degrees or null). Returns an unsubscribe function. */
+    /** callback({lat, lng, accuracy, heading, speed}) on every geolocation fix (heading: degrees, speed: m/s, or null). Returns an unsubscribe function. */
     onPositionChange(callback) { return this._on('position', callback); }
 
     /**
@@ -403,6 +420,18 @@ export class VaderMap {
                 layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, ...upright },
             },
             {
+                // Neon-pink heart on the top-left corner of the favourites (route stop numbers use the top-right one).
+                id: LAYERS.favorites, type: 'symbol', source: INVADERS_SOURCE,
+                filter: ['all', unclustered, ['==', ['get', 'fav'], 1]],
+                layout: {
+                    'icon-image': FAV_IMAGE,
+                    'icon-offset': [-(C.ICON_SIZE / 2 - 3), -(C.ICON_SIZE / 2 - 3)],
+                    'icon-allow-overlap': true,
+                    'icon-ignore-placement': true,
+                    ...upright,
+                },
+            },
+            {
                 id: LAYERS.clusters, type: 'symbol', source: INVADERS_SOURCE,
                 filter: ['has', 'point_count'],
                 layout: {
@@ -470,6 +499,7 @@ export class VaderMap {
     /** Reloads /api/map and re-renders the map, keeping the active filters. */
     async refresh() {
         this.data = await this.api.getMapData();
+        this.favorites = new Set(this.data.favorites ?? []);
         this._render();
     }
 
@@ -477,8 +507,44 @@ export class VaderMap {
         return invader.users.some(u => u.id === this.currentUser.id);
     }
 
-    isFavorite(_invader) {
-        return false; // TODO: favourites are not implemented yet
+    isFavorite(invader) {
+        return this.favorites.has(invader.id);
+    }
+
+    /**
+     * Adds / removes the invader from my favourites: optimistic (the heart badge, popup and fiche update at once),
+     * rolled back with an error toast when the server refuses. Resolves to the resulting state.
+     */
+    async toggleFavorite(invader) {
+        const id = invader.id;
+        const was = this.favorites.has(id);
+        const set = on => {
+            if (on) this.favorites.add(id); else this.favorites.delete(id);
+            this._render();
+        };
+        set(!was);
+        try {
+            const res = await this.api.toggleFavorite(id);
+            if (typeof res?.favorite !== 'boolean') throw new Error(res?.error ?? 'favorite');
+            if (res.favorite !== !was) set(res.favorite);
+        } catch (err) {
+            console.error(err);
+            set(was);
+            toast('Impossible de modifier les favoris', { variant: 'error' });
+        }
+        return this.favorites.has(id);
+    }
+
+    /** Popup "Marquer / Ne plus marquer": toggles my mark on the invader, then reloads the data (score included). */
+    async toggleClaim(invader) {
+        try {
+            const res = await this.api.claimInvader(invader.lat, invader.lng);
+            if (res?.error) throw new Error(res.error);
+        } catch (err) {
+            console.error(err);
+            toast('Impossible de modifier le marquage', { variant: 'error' });
+        }
+        await this.refresh();
     }
 
     getInvaderByPos(lat, lng) {
@@ -500,7 +566,7 @@ export class VaderMap {
         const claim = noClaimFilter || f.includes(this.hasInvader(invader) ? 'claimed' : 'unclaimed');
         const stateKey = STATE_FILTER[invader.state];
         const state = stateKey !== undefined && (noStateFilter || f.includes(stateKey));
-        const favorite = this.isFavorite(invader) ? f.includes('favorite') : !f.includes('favorite');
+        const favorite = !f.includes('favorite') || this.isFavorite(invader);
         return claim && state && favorite;
     }
 
@@ -514,6 +580,7 @@ export class VaderMap {
                 id: invader.id,
                 state: invader.state,
                 claimed,
+                fav: this.isFavorite(invader) ? 1 : 0,
                 icon: iconFile(invader.state, claimed),
                 // Makes its cluster dark: not claimed by me and obtainable (not introuvable/détruit).
                 dark: !claimed && invader.state != 1 && invader.state != 2 ? 1 : 0,
@@ -586,7 +653,15 @@ export class VaderMap {
         pen.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M11 2h2v1h1v2h-1v1h-1V5h-1V4h-1V3h1zM9 4h1v1h1v1h1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H3v-3h1V9h1V8h1V7h1V6h1V5h1z"/></svg>';
         nameBtn.append(name, ' ', num, pen);
         nameBtn.onclick = () => openRenameDialog(this.ctx, invader);
-        head.append(nameBtn);
+        const quick = document.createElement('div');
+        quick.className = 'vm-popup-quick';
+        const favorite = this.isFavorite(invader);
+        const favBtn = this._quickButton('vm-popup-fav', favorite, favorite ? 'Retirer des favoris' : 'Ajouter aux favoris', favorite ? QUICK_ICON.heartOn : QUICK_ICON.heart);
+        favBtn.onclick = e => { e.stopPropagation(); favBtn.disabled = true; this.toggleFavorite(invader); };
+        const markBtn = this._quickButton('vm-popup-mark', claimed, claimed ? 'Ne plus marquer' : 'Marquer', claimed ? QUICK_ICON.check : QUICK_ICON.invader);
+        markBtn.onclick = e => { e.stopPropagation(); markBtn.disabled = true; this.toggleClaim(invader); };
+        quick.append(favBtn, markBtn);
+        head.append(nameBtn, quick);
 
         const badges = document.createElement('div');
         badges.className = 'vm-popup-badges';
@@ -609,6 +684,18 @@ export class VaderMap {
         root.append(frame, head, badges, infoBtn, ...extras);
         this._fillPopupImage(invader, img);
         return root;
+    }
+
+    /** Small icon toggle of the popup head (~32px visible, 44px hit area): aria-pressed = on. */
+    _quickButton(className, on, label, icon) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `vm-popup-quick-btn ${className} vm-focusable`;
+        btn.setAttribute('aria-pressed', String(on));
+        btn.setAttribute('aria-label', label);
+        btn.title = label;
+        btn.innerHTML = icon;
+        return btn;
     }
 
     async _fillPopupImage(invader, img) {
@@ -801,7 +888,11 @@ export class VaderMap {
             ],
         };
         this.map.getSource(POSITION_SOURCE).setData(this._positionData);
-        this._emit('position', { lat, lng, accuracy, heading: Number.isFinite(pos.coords.heading) ? pos.coords.heading : null });
+        this._emit('position', {
+            lat, lng, accuracy,
+            heading: Number.isFinite(pos.coords.heading) ? pos.coords.heading : null,
+            speed: Number.isFinite(pos.coords.speed) ? pos.coords.speed : null,
+        });
 
         if (!this._fittedToPosition && this.fitToPosition) {
             this._fittedToPosition = true;

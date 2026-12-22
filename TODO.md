@@ -117,3 +117,78 @@ Final step done (2026-11-20): `make e2e` runs on 4 xdist workers (`E2E_WORKERS`,
 - OpenFreeMap / FOSSGIS have no SLA → self-host fallback, cache routes.
 - Esri imagery terms (light, non-commercial).
 - 3D buildings/terrain heavy on old phones → off by default on small screens.
+
+---
+
+# Roadmap 2 — Favourites, shared routes & live navigation
+
+## Decisions (2026-12-22)
+
+**Favourites**
+- Personal (per user, private). Toggle from the fiche (heart button, today disabled) and from the map popup.
+- Shown on the map as a small neon-pink heart badge on the icon (`--vm-fav`), + the existing "Favoris" filter.
+- Marking (flashing) an invader does not touch its favourite flag.
+- Popup also gets a discreet "Marquer / Ne plus marquer" control (small icon button, not a big button).
+
+**Routes: computation**
+- Transport: walk / bike selector (Valhalla `pedestrian` / `bicycle`).
+- FOSSGIS Valhalla hard limit, measured 2026-12-22: **10 locations per request** for both `route` and `optimized_route`.
+  → "Unlimited" routes: split into overlapping chunks of 10, cache per chunk, so a flash only recomputes the start.
+  Anti-abuse cap ~50 invaders. "Ma position" no longer counts against the limit (today: 9 invaders shown as "/10" — bug).
+- "Optimiser l'ordre": Valhalla `optimized_route` up to 10 points, local heuristic (straight-line nearest neighbour + 2-opt) above.
+- After a flash / skip / edit: recompute **in the same order**, without re-optimising.
+
+**Routes: named & shared**
+- Named routes stored server-side, shared with friends through a link (login still required).
+- Anyone with the link can edit; edits (add / remove / reorder / optimise / rename) are shared by everyone, "live"
+  through short polling (~5 s while a shared route is open + immediately on `visibilitychange`; gunicorn stays sync).
+- Friend edits while I navigate: silent recompute (no toast).
+- Progress is **personal**: my view = shared stops − my "done" set (per user × route, server-side).
+  - An invader enters my done set when I mark it while it is in the route and was not already marked by me
+    (hook in the claim endpoint, so marking from the profile page counts too), or when I tap "Passer".
+  - Invaders I had **already** marked before stay in my view as plain waypoints (the group keeps the same path),
+    greyed "déjà flashé", and no Marquer / Passer prompt is offered for them.
+  - Unmarking later does not bring an invader back into my view.
+- Where: "Mes itinéraires" menu in the route tray (open, rename, share, delete) + an "Itinéraires" section on the profile.
+- Coming back to the map (tab killed, reboot): the last route reopens; if navigation was running, a "Reprendre le suivi"
+  button (GPS + wake lock need a user gesture).
+
+**Live navigation (bike / walk)**
+- Camera "GPS style": centred on me, bearing = GPS course (compass when stopped), slight pitch; a manual drag detaches it
+  and shows "Recentrer".
+- No turn-by-turn: banner with next invader, distance and time remaining.
+- The travelled part of the line disappears (line starts at my snapped position).
+- Off-route (~40 m walk / ~60 m bike for a few seconds) → automatic recompute from my position, same order.
+- Within ~30 m of the next invader: vibration + bottom card (photo, big "Marquer", "Passer").
+- Screen Wake Lock while navigating.
+- iOS "Shake to undo" prompt: on navigation start, blur + clear + recreate the search input to drop its undo history
+  (only the iOS setting Accessibility › Touch › Shake to Undo removes it completely).
+
+## Phases (each split across agents; few fast e2e tests per phase)
+
+- [x] **Phase 6 — Favourites + mark from popup:** `user_favorites` table + migration, toggle API, favourite ids in the
+      map payload, heart badge layer, popup heart + mark icon buttons, fiche button enabled, filter wired.
+- [x] **Phase 7 — Route engine:** walk/bike, chunked unlimited routes (backend), local optimisation > 10, counter fix,
+      recompute on flash (same order), "Passer".
+- [x] **Phase 8 — Named shared routes:** tables (routes, stops, members, per-user done set), CRUD + share-link API,
+      polling with a version number, "Mes itinéraires" menu, profile section, reopen on return.
+- [x] **Phase 9 — Live navigation:** follow camera, trimmed line, off-route recompute, proximity card, banner, wake lock,
+      shake-to-undo mitigation, resume. Manual check on real phones (iOS + Android, on a bike).
+
+## Status (2026-12-22)
+
+Phases 6–9 done. Backend: migration `b7e2c4d9a1f0` (users_favorites, routes, route_stops, route_members, route_done),
+`/api/favorite-invader`, `/api/routes*` (named routes, join by GET, shared edits bump `version`, personal done set),
+claim hook adding `flashed` rows, `src/routing.py` `compute_route()` (walk/bike, chunks of 10 from the end, cache per
+chunk, local NN + 2-opt above 10 points). Front: favourites in `map/vadermap.js` (heart badge layer, popup heart + mark
+buttons, fiche heart), `map/routestore.js` (API + 5 s polling), `map/routing.js` (tray: named routes menu, share, walk/bike,
+one-shot optimise, auto recompute in the same order, waypoints "Déjà flashé", Démarrer), `map/navigation.js`
+(RouteNavigator: GPS camera, trimmed line, off-route recompute, banner, arrival card Marquer/Passer, wake lock, resume,
+`MapSearch.reset()` against iOS shake-to-undo; thresholds in `NAV`), profile "Itinéraires" section.
+
+- [ ] Manual check on real phones (iOS + Android, on a bike): compass prompt from "Démarrer", wake lock (also after an app
+      switch), shake-to-undo gone, camera/bearing smoothness, 30 m / 60 m / off-route thresholds with real GPS noise,
+      vibration, banner/card readability in sunlight and reach in a handlebar mount.
+- [x] Migration checked on PostgreSQL 16 (upgrade, downgrade, upgrade, `db check`, unit tests).
+- [ ] Decide: route tray "×" only hides the tray (line stays); "Fermer l'itinéraire en cours" in the menu forgets it locally.
+- [ ] Decide: optimising moves my already-done stops to the end of the shared order.

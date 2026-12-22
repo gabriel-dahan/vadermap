@@ -66,6 +66,11 @@ export class VaderAPI {
         );
     }
 
+    /** Toggles the invader (db id) in the favourites of the current user -> {favorite: boolean}. */
+    async toggleFavorite(id) {
+        return await this._post(this.base + 'favorite-invader', { id: id });
+    }
+
     async getUser(name) {
         return await this._get(
             this.base + 'get-user',
